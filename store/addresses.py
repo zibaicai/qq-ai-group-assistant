@@ -39,7 +39,7 @@ def set_address(group_id: int, user_id: int, address: str,
         return {"ok": False, "reason": "too_long"}
 
     owner_address = config.OWNER_ADDRESS
-    if owner_address and address == owner_address and not config.is_owner(user_id):
+    if owner_address and address == owner_address and not is_owner_uid(user_id):
         return {"ok": False, "reason": "reserved"}
 
     stamp = time.time() if now is None else now
@@ -79,3 +79,25 @@ def stats(group_id: int) -> dict[str, int]:
             "SELECT COUNT(*) c FROM addresses WHERE group_id=?", (group_id,)
         ).fetchone()["c"]
     return {"addresses": int(c)}
+
+SURROGATE_BASE = 10 ** 15
+
+
+def is_owner_uid(uid: int) -> bool:
+    """判断内部 uid 是否属于主人：QQ 直通，或代理键已绑定到主人 QQ。"""
+    try:
+        uid = int(uid)
+    except (TypeError, ValueError):
+        return False
+    if config.is_owner(uid):
+        return True
+    if uid < SURROGATE_BASE:
+        return False
+    try:
+        with _LOCK:
+            row = _CONN.execute(
+                "SELECT qq FROM identities WHERE id=?", (uid - SURROGATE_BASE,)
+            ).fetchone()
+        return bool(row and row["qq"] and config.is_owner(row["qq"]))
+    except Exception:  # noqa: BLE001
+        return False

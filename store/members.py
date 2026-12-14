@@ -365,7 +365,8 @@ def call_name(group_id: int, member: dict[str, Any],
             pass
         try:
             import config
-            if config.OWNER_ADDRESS and config.is_owner(uid):
+            from store.addresses import is_owner_uid
+            if config.OWNER_ADDRESS and is_owner_uid(uid):
                 return config.OWNER_ADDRESS
         except Exception:  # noqa: BLE001
             pass

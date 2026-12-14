@@ -191,7 +191,7 @@ def set_address(args: dict[str, Any], ctx: ToolContext) -> str:
         target = int(found["user_id"])
         label = found.get("name") or who
 
-    if target != ctx.user_id and not config.is_owner(ctx.user_id):
+    if target != ctx.user_id and not store.address_store.is_owner_uid(ctx.user_id):
         return "只有本人能改自己的称呼，别人改不了。"
 
     source = "owner" if target != ctx.user_id else "self"
