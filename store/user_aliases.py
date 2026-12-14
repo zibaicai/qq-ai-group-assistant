@@ -14,7 +14,9 @@ import config
 from store.db import _CONN, _LOCK
 
 MAX_ALIAS_LEN = 6
-BLOCKED = {"主人", "爸爸", "父亲", "爹爹", "爹", "老爷", "老爸", "父亲大人"}
+BLOCKED = {"主人", "爸爸", "父亲", "爹爹", "爹", "老爷", "老爸", "父亲大人",
+           "爹地", "慈父", "干爹", "义父", "daddy", "papa", "dad", "father",
+           "master", "my lord", "マスター", "ご主人様", "パパ", "お父さん", "お父様", "父上"}
 
 _VOCATIVE = r"(你|在吗|在不在|帮我|看看|过来|出来|过来一下|有空吗)"
 
@@ -35,7 +37,7 @@ def set_alias(group_id: int, user_id: int, alias: str,
         return {"ok": False, "reason": "empty"}
     if len(alias) > MAX_ALIAS_LEN:
         return {"ok": False, "reason": "too_long"}
-    if alias in BLOCKED:
+    if alias.lower() in BLOCKED:
         return {"ok": False, "reason": "blocked"}
 
     stamp = time.time() if now is None else now

@@ -38,6 +38,13 @@ def set_address(group_id: int, user_id: int, address: str,
     if len(address) > MAX_ADDRESS_LEN:
         return {"ok": False, "reason": "too_long"}
 
+    try:
+        from store.user_aliases import BLOCKED as _BLOCKED
+    except Exception:  # noqa: BLE001
+        _BLOCKED = set()
+    if address.lower() in _BLOCKED:
+        return {"ok": False, "reason": "blocked"}
+
     owner_address = config.OWNER_ADDRESS
     if owner_address and address == owner_address and not is_owner_uid(user_id):
         return {"ok": False, "reason": "reserved"}
