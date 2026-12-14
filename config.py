@@ -174,6 +174,13 @@ for _part in env("OWNER_IDS", "").replace("，", ",").split(","):
 # 主人的固定称呼（唯一，且只属于主人）
 OWNER_ADDRESS = env("OWNER_ADDRESS", "").strip()
 
+# 主人的别名（逗号分隔），用于身份识别与称呼映射
+OWNER_ALIASES = [
+    x.strip()
+    for x in env("OWNER_ALIASES", "").replace("，", ",").split(",")
+    if x.strip()
+]
+
 # 别称触发冷却（秒）
 ALIAS_COOLDOWN_SEC = int(env("ALIAS_COOLDOWN_SEC", "300") or 300)
 

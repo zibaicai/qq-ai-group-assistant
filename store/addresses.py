@@ -101,3 +101,12 @@ def is_owner_uid(uid: int) -> bool:
         return bool(row and row["qq"] and config.is_owner(row["qq"]))
     except Exception:  # noqa: BLE001
         return False
+
+def owner_uids(group_id: int) -> list[int]:
+    """本群里属于主人的内部 uid（QQ 直通或已绑定的代理键）。"""
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT user_id FROM members WHERE group_id=? AND in_group=1", (group_id,)
+        ).fetchall()
+    out = [int(r["user_id"]) for r in rows if is_owner_uid(r["user_id"])]
+    return out

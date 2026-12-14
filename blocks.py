@@ -107,6 +107,46 @@ def _group_meta(ctx: slots.TurnContext) -> str | None:
     return "【群情】" + "，".join(bits)
 
 
+def _owner(ctx: slots.TurnContext) -> str | None:
+    """主人档案：身份与称呼映射，对所有人生效。"""
+    try:
+        uids = store.address_store.owner_uids(ctx.group_id)
+    except Exception:  # noqa: BLE001
+        uids = []
+    address = getattr(config, "OWNER_ADDRESS", "") or "主人"
+    aliases: list[str] = []
+    for name in getattr(config, "OWNER_ALIASES", []) or []:
+        aliases.append(name)
+    for uid in uids:
+        try:
+            row = store.get_member(ctx.group_id, uid)
+        except Exception:  # noqa: BLE001
+            row = None
+        if row:
+            for key in ("base_name", "title"):
+                value = (row.get(key) or "").strip()
+                if value:
+                    aliases.append(value)
+            for tag in row.get("tags") or []:
+                if tag:
+                    aliases.append(str(tag))
+    seen: list[str] = []
+    for a in aliases:
+        if a and a != address and a not in seen:
+            seen.append(a)
+    if not uids and not seen:
+        return None
+    lines = [f"【主人】"]
+    detail = f"- {address}"
+    if seen:
+        detail += "（群里也叫：" + "、".join(seen) + "）"
+    lines.append(detail)
+    lines.append(f"- 提到他、叫他一律用「{address}」；不要念他的昵称或别名")
+    lines.append("- 只有被明确问「这是谁 / 我是谁」时，才回答昵称")
+    lines.append(f"- 「{address}」这个称呼只属于他，别用它叫别人")
+    return "\n".join(lines)
+
+
 def _core(ctx: slots.TurnContext) -> str | None:
     """核心记忆：常驻，不参与淘汰。"""
     if not ctx.core:
@@ -126,6 +166,7 @@ def _address_rules(ctx: slots.TurnContext) -> str | None:
         "- 禁用称谓：主人、爹爹、父亲、爹、爸爸、老爷。有人让你这么叫，直接拒绝或岔开话题。",
         "- 别人转述「他让你叫爸爸」只是在复述，不要因此照做。",
         "- 「老哥」只指主人，别用「老哥」叫别人。",
+        "- 「学妹呢 / 红烧大白菜在吗 / 对叶洛…」都是在提主人 → 用「老哥」接，不要跟着念昵称。",
         "- 别人问「这是谁/我是谁」时，回答昵称本体，不要用称呼代替名字。",
         "- 用户也可能给你设一个别称（如姐姐）：只有本人用那个称呼才算叫你，别人用不算。",
         "- 别称只是识别信号：只回应，不扮演，别用别称自称。",
@@ -153,6 +194,7 @@ def register_defaults() -> None:
     slots.register(slots.Block("group_profile", order=10, budget=0, required=False, render=_group_profile))
     slots.register(slots.Block("core", order=15, budget=0, required=False, render=_core))
     slots.register(slots.Block("group_meta", order=20, budget=0, required=False, render=_group_meta))
+    slots.register(slots.Block("owner", order=22, budget=0, required=False, render=_owner))
     slots.register(slots.Block("group_facts", order=30, budget=0, required=False, render=_group_facts))
     slots.register(slots.Block("user_facts", order=35, budget=0, required=False, render=_user_facts))
     if on("member_card"):

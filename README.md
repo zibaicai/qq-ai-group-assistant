@@ -97,7 +97,7 @@ python3 main.py
 | `TRANSPORT` | `onebot` 或 `qqofficial` |
 | `QQOFFICIAL_APPID` / `QQOFFICIAL_SECRET` | 官方通道凭证 |
 | `ONEBOT_API_BASE` | 协议端地址 |
-| `OWNER_IDS` | 主人 QQ 号，逗号分隔（可写核心记忆） |`n| `OWNER_ADDRESS` | 主人的固定称呼（唯一，别人用不了） |
+| `OWNER_IDS` | 主人 QQ 号，逗号分隔（可写核心记忆） |`n| `OWNER_ADDRESS` | 主人的固定称呼（唯一，别人用不了） |`n| `OWNER_ALIASES` | 主人的别名，逗号分隔（用于身份识别） |
 | `TRIGGER_PREFIX` | 文本触发前缀，默认 `!ai` |
 | `REPLY_WITH_AT` | 是否 @ 提问者回复 |
 

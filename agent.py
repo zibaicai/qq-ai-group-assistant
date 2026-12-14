@@ -141,7 +141,13 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
     window = _trim(group_id, window, config.CONTEXT_CHAR_BUDGET)
     for m in window:
         if m["role"] == "user":
-            messages.append({"role": "user", "content": f"[{m['nick'] or m['user_id']}]: {m['content']}"})
+            label = m["nick"] or m["user_id"]
+            try:
+                if store.address_store.is_owner_uid(int(m.get("user_id") or 0)):
+                    label = config.OWNER_ADDRESS or "主人"
+            except Exception:  # noqa: BLE001
+                pass
+            messages.append({"role": "user", "content": f"[{label}]: {m['content']}"})
         else:
             messages.append({"role": "assistant", "content": m["content"]})
     return messages

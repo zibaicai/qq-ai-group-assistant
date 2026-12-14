@@ -85,6 +85,25 @@ def main() -> None:
     assert "【称呼规则】" in system and "老哥" in system
     print("  已注入")
 
+    print("== 10b. 主人档案块（对所有人注入）==")
+    import agent as _agent
+    msgs2 = _agent.build_messages(GID, OTHER, "菠萝", "casual", "学妹在吗")
+    sys2 = msgs2[0]["content"]
+    assert "【主人】" in sys2, "缺少主人档案块"
+    assert "老哥" in sys2
+    print("  已注入")
+
+    print("== 10c. 历史消息里主人带身份标签 ==")
+    with store._LOCK, store._CONN:
+        store._CONN.execute("DELETE FROM messages WHERE group_id=?", (GID,))
+    store.add_message(GID, OWNER, "红烧大白菜", "user", "在吗")
+    store.add_message(GID, OTHER, "菠萝", "user", "在吗")
+    msgs3 = _agent.build_messages(GID, OTHER, "菠萝", "casual", "在吗")
+    hist = [m for m in msgs3 if m["role"] == "user"][-3:]
+    joined = "\n".join(m["content"] for m in hist)
+    assert "[老哥]" in joined, joined
+    assert "[菠萝]" in joined, joined
+    print("  标签:", [m["content"][:14] for m in hist])
     print("== 11. 解绑后回退 ==")
     assert store.address_store.clear_address(GID, OTHER)
     assert store.call_name(GID, store.get_member(GID, OTHER)) == "菠萝"
