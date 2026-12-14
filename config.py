@@ -174,6 +174,9 @@ for _part in env("OWNER_IDS", "").replace("，", ",").split(","):
 # 主人的固定称呼（唯一，且只属于主人）
 OWNER_ADDRESS = env("OWNER_ADDRESS", "").strip()
 
+# 别称触发冷却（秒）
+ALIAS_COOLDOWN_SEC = int(env("ALIAS_COOLDOWN_SEC", "300") or 300)
+
 
 def is_owner(user_id: int | str) -> bool:
     try:

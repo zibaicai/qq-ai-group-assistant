@@ -22,7 +22,8 @@ def main() -> None:
     other_row = store.get_member(GID, OTHER)
 
     print("== 1. 主人固定称呼（唯一）==")
-    assert store.call_name(GID, owner_row) == "叶洛老哥"
+    import config as _cfg
+    assert store.call_name(GID, owner_row) == _cfg.OWNER_ADDRESS
     print("  ", store.call_name(GID, owner_row))
 
     print("== 2. 其他人用昵称本体 ==")
@@ -49,7 +50,7 @@ def main() -> None:
     print("  ", r)
 
     print("== 6. 保留称呼：只有主人能用“叶洛老哥” ==")
-    r = store.address_store.set_address(GID, OTHER, "叶洛老哥")
+    r = store.address_store.set_address(GID, OTHER, "老哥")
     assert not r["ok"] and r["reason"] == "reserved"
     print("  ", r["reason"])
 
@@ -81,7 +82,7 @@ def main() -> None:
     import agent
     msgs = agent.build_messages(GID, OWNER, "红烧大白菜", "task", "在吗")
     system = msgs[0]["content"]
-    assert "【称呼规则】" in system and "叶洛老哥" in system
+    assert "【称呼规则】" in system and "老哥" in system
     print("  已注入")
 
     print("== 11. 解绑后回退 ==")

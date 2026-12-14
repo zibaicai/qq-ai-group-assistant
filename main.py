@@ -68,6 +68,7 @@ _pending: dict[int, list[tuple[str, int, str, str, list[str], int | None, str | 
 _timers: dict[int, threading.Timer] = {}
 _locks: dict[int, threading.Lock] = {}
 _cooldown: dict[tuple[int, int], float] = {}
+_alias_cooldown: dict[tuple[int, int], float] = {}
 _state_guard = threading.Lock()
 _handled = 0
 
@@ -207,6 +208,21 @@ def on_event(raw_event: dict[str, Any]) -> None:
             prefixed = True
         else:
             prefixed = False
+
+        # 用户对助手的别称：只有本人用、且符合位置规则才算叫到
+        if not at_me and not prefixed and text:
+            try:
+                alias = store.user_alias_store.get_alias(group_id, user_id)
+                if alias and store.user_alias_store.matches_at(text, alias):
+                    key = (group_id, user_id)
+                    now = time.time()
+                    if now - _alias_cooldown.get(key, 0.0) >= config.ALIAS_COOLDOWN_SEC:
+                        _alias_cooldown[key] = now
+                        at_me = True
+                    else:
+                        log(f"别称触发冷却中：group={group_id} user={user_id} alias={alias}")
+            except Exception as exc:  # noqa: BLE001
+                log(f"别称判断异常：{type(exc).__name__}")
 
         if not (at_me or prefixed):
             # 没被叫到：只考虑主动发言

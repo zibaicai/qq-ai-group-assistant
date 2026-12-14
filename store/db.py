@@ -175,6 +175,15 @@ CREATE TABLE IF NOT EXISTS addresses (
     PRIMARY KEY (group_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_addr_group ON addresses(group_id);
+CREATE TABLE IF NOT EXISTS user_aliases (
+    group_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    alias    TEXT    NOT NULL,
+    created  REAL    NOT NULL,
+    updated  REAL    NOT NULL,
+    PRIMARY KEY (group_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ualias_group ON user_aliases(group_id);
 CREATE TABLE IF NOT EXISTS fact_links (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     group_id INTEGER NOT NULL,

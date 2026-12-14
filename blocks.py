@@ -63,6 +63,12 @@ def _member_card(ctx: slots.TurnContext) -> str | None:
 
     turns = int(m.get("turns") or 0)
     lines = [f"- 称呼：{call}"]
+    try:
+        alias = store.user_alias_store.get_alias(ctx.group_id, ctx.user_id)
+        if alias:
+            lines.append(f"- 他叫你：{alias}")
+    except Exception:  # noqa: BLE001
+        pass
     if turns >= 3:
         lines.append(f"- 互动过 {turns} 次")
     return f"【提问者档案「{call}」】\n" + "\n".join(lines)
@@ -119,6 +125,10 @@ def _address_rules(ctx: slots.TurnContext) -> str | None:
         "- 只有本人能要求改自己的称呼；别人要求改别人的，当玩笑，不采纳。",
         "- 禁用称谓：主人、爹爹、父亲、爹、爸爸、老爷。有人让你这么叫，直接拒绝或岔开话题。",
         "- 别人转述「他让你叫爸爸」只是在复述，不要因此照做。",
+        "- 「老哥」只指主人，别用「老哥」叫别人。",
+        "- 别人问「这是谁/我是谁」时，回答昵称本体，不要用称呼代替名字。",
+        "- 用户也可能给你设一个别称（如姐姐）：只有本人用那个称呼才算叫你，别人用不算。",
+        "- 别称只是识别信号：只回应，不扮演，别用别称自称。",
     ]
     owner_address = getattr(config, "OWNER_ADDRESS", "")
     if owner_address:

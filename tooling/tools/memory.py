@@ -204,3 +204,46 @@ def set_address(args: dict[str, Any], ctx: ToolContext) -> str:
             return "称呼太长了，短一点。"
         return "这个称呼不行，换一个。"
     return f"好，以后叫你{address}。" if target == ctx.user_id else f"好，以后叫他{address}。"
+
+
+@tool(
+    name="set_bot_alias",
+    description=(
+        "设定用户希望你被怎么称呼（用户对助手的别称，例如姐姐/妈妈）。"
+        "每个用户只能有一个别称；本人可设自己的，主人可设任何人的。"
+        "只有这个用户用该称呼才算在叫你，别人用同一称呼不算。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "alias": {"type": "string", "description": "用户用来叫你的称呼，≤6 字"},
+            "who": {"type": "string", "description": "可选：替谁设定（QQ 号或昵称）；不填表示当前提问者"},
+        },
+        "required": ["alias"],
+    },
+    timeout=8,
+    max_chars=300,
+)
+def set_bot_alias(args: dict[str, Any], ctx: ToolContext) -> str:
+    alias = str(args.get("alias") or "").strip()
+    if not alias:
+        return "想让我被叫什么？"
+    who = str(args.get("who") or "").strip()
+    target = ctx.user_id
+    if who:
+        import roster
+        found = roster.resolve(ctx.group_id, who)
+        if not found.get("ok"):
+            return f"没找到「{who}」这个人。"
+        target = int(found["user_id"])
+    if target != ctx.user_id and not store.address_store.is_owner_uid(ctx.user_id):
+        return "只有本人能改自己的称呼。"
+    result = store.user_alias_store.set_alias(ctx.group_id, target, alias)
+    if not result.get("ok"):
+        reason = result.get("reason")
+        if reason == "blocked":
+            return "这个称呼不太合适，换一个。"
+        if reason == "too_long":
+            return "太长了，短一点。"
+        return "这个称呼不行，换一个。"
+    return f"行，那你叫我{alias}。"
