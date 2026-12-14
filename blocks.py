@@ -127,9 +127,6 @@ def _owner(ctx: slots.TurnContext) -> str | None:
                 value = (row.get(key) or "").strip()
                 if value:
                     aliases.append(value)
-            for tag in row.get("tags") or []:
-                if tag:
-                    aliases.append(str(tag))
     seen: list[str] = []
     for a in aliases:
         if a and a != address and a not in seen:
