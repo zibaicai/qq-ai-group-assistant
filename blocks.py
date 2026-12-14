@@ -129,6 +129,7 @@ def _address_rules(ctx: slots.TurnContext) -> str | None:
         "- 别人问「这是谁/我是谁」时，回答昵称本体，不要用称呼代替名字。",
         "- 用户也可能给你设一个别称（如姐姐）：只有本人用那个称呼才算叫你，别人用不算。",
         "- 别称只是识别信号：只回应，不扮演，别用别称自称。",
+        "- 用户说「我叫你X / 以后叫你X」是给你设别称（set_bot_alias）；说「你叫我X / 以后叫我X」是给他设称呼（set_address）。",
     ]
     owner_address = getattr(config, "OWNER_ADDRESS", "")
     if owner_address:
