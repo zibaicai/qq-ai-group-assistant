@@ -196,3 +196,10 @@ def is_owner(user_id: int | str) -> bool:
 
 # ---- 群画像（可留空）----
 GROUP_PROFILE = env("GROUP_PROFILE", "")
+
+# ---- 云端兜底（本地助手没回应时代答提示）----
+HANDOFF_ENABLED = env("HANDOFF_ENABLED", "1").strip() not in ("0", "false", "no")
+HANDOFF_DELAY_SEC = float(env("HANDOFF_DELAY_SEC", "7") or 7)
+HANDOFF_COOLDOWN_SEC = float(env("HANDOFF_COOLDOWN_SEC", "180") or 180)
+SIBLING_NICKS = env("SIBLING_NICKS", "小蓝鱼")
+HANDOFF_TEXT = env("HANDOFF_TEXT", "小蓝鱼可能睡了，需要我替她回答么？")

@@ -1,0 +1,115 @@
+"""云端兜底自检：7 秒等待、小蓝鱼先回则取消、双 @ 不兜底、冷却。不联网。"""
+from __future__ import annotations
+
+import time
+from types import SimpleNamespace
+
+import config
+import handoff
+import transport
+
+
+class FakeTransport:
+    name = "qqofficial"
+    sent: list = []
+
+    def send(self, group_id, text, **kw):
+        self.sent.append((group_id, text, kw))
+        return {"status": "ok"}
+
+    def probe(self):
+        return {"ok": True}
+
+
+def _ev(group="G1", mention=None, author=None, reply_to="MSG1", nick="菠萝"):
+    mentions = []
+    if mention is not None:
+        mentions = [{"member_openid": "SIBLING1", "username": mention,
+                     "bot": False, "is_you": False}]
+    return SimpleNamespace(
+        group_key=group,
+        raw={"d": {"mentions": mentions,
+                   "author": author or {"member_openid": "USER1", "member_nickname": "菠萝"}}},
+        reply_to=reply_to,
+        nick=nick,
+    )
+
+
+def main() -> None:
+    old_delay = config.HANDOFF_DELAY_SEC
+    old_cool = config.HANDOFF_COOLDOWN_SEC
+    config.HANDOFF_DELAY_SEC = 0.15
+    config.HANDOFF_COOLDOWN_SEC = 10.0
+    fake = FakeTransport()
+    old_active = transport.active_name
+    old_current = transport.current
+    transport.active_name = lambda: "qqofficial"  # type: ignore[assignment]
+    transport.current = lambda: fake  # type: ignore[assignment]
+    try:
+        print("== 1. 没人回应 → 发出兜底提示 ==")
+        handoff.reset()
+        handoff.observe(_ev(mention="小蓝鱼"))
+        time.sleep(0.35)
+        assert fake.sent, "应发送兜底"
+        group, text, kw = fake.sent[-1]
+        assert group == "G1" and "小蓝鱼" in text and kw.get("reply_to") == "MSG1", (group, text, kw)
+        print("  ", text, "reply_to=", kw.get("reply_to"))
+
+        print("== 2. 小蓝鱼先回了 → 不兜底 ==")
+        handoff.reset()
+        fake.sent.clear()
+        handoff.observe(_ev(mention="小蓝鱼"))
+        time.sleep(0.05)
+        handoff.observe(_ev(author={"member_openid": "SIBLING1", "member_nickname": "小蓝鱼"}))
+        time.sleep(0.3)
+        assert not fake.sent, fake.sent
+        print("  已取消")
+
+        print("== 3. 同时 @ 了 deepseek → 不兜底 ==")
+        handoff.reset()
+        fake.sent.clear()
+        ev = _ev(mention="小蓝鱼")
+        ev.raw["d"]["mentions"].append({"member_openid": "BOT", "username": "deepseek",
+                                        "bot": True, "is_you": True})
+        handoff.observe(ev)
+        time.sleep(0.3)
+        assert not fake.sent
+        print("  OK")
+
+        print("== 4. 没有 @ 小蓝鱼 → 不兜底 ==")
+        handoff.reset()
+        fake.sent.clear()
+        handoff.observe(_ev(mention=None))
+        time.sleep(0.25)
+        assert not fake.sent
+        print("  OK")
+
+        print("== 5. 冷却生效 ==")
+        handoff.reset()
+        fake.sent.clear()
+        handoff.observe(_ev(mention="小蓝鱼"))
+        time.sleep(0.25)
+        n1 = len(fake.sent)
+        handoff.observe(_ev(mention="小蓝鱼", reply_to="MSG2"))
+        time.sleep(0.25)
+        assert len(fake.sent) == n1
+        print("  冷却中，未重复发送")
+
+        print("== 6. 机器人发的消息不触发 ==")
+        handoff.reset()
+        fake.sent.clear()
+        handoff.observe(_ev(mention="小蓝鱼", author={"member_openid": "B2", "username": "别的bot", "bot": True}))
+        time.sleep(0.25)
+        assert not fake.sent
+        print("  OK")
+    finally:
+        config.HANDOFF_DELAY_SEC = old_delay
+        config.HANDOFF_COOLDOWN_SEC = old_cool
+        transport.active_name = old_active  # type: ignore[assignment]
+        transport.current = old_current  # type: ignore[assignment]
+        handoff.reset()
+    print("\n自检通过。")
+
+
+if __name__ == "__main__":
+    main()

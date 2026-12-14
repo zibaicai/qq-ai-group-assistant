@@ -21,6 +21,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 import agent
 import config
+import handoff
 import health
 import identity
 import onebot
@@ -151,6 +152,7 @@ def on_event(raw_event: dict[str, Any]) -> None:
         ev = transport.current().parse(raw_event)
         if ev is None:
             return
+        handoff.observe(ev)
         text, at_me, images = ev.text, ev.at_me, ev.images
         if not at_me and text:
             text, mentioned = _strip_text_mention(text)
