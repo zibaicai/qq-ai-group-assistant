@@ -10,8 +10,10 @@
 """
 from __future__ import annotations
 
+import json
 import threading
 import time
+from pathlib import Path
 
 import config
 import transport
@@ -21,6 +23,41 @@ _timers: dict[str, threading.Timer] = {}
 _pending: dict[str, dict] = {}
 _cooldown: dict[str, float] = {}
 _sibling_ids: set[str] = set()
+_SIBLING_FILE = Path(getattr(config, "DATA_DIR", Path("data"))) / "siblings.json"
+
+
+def _load_siblings() -> None:
+    try:
+        raw = json.loads(_SIBLING_FILE.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            _sibling_ids.update(str(k) for k in raw if str(k).strip())
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _save_siblings() -> None:
+    try:
+        _SIBLING_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _SIBLING_FILE.write_text(
+            json.dumps({sid: "" for sid in sorted(_sibling_ids)}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"[handoff] 保存小蓝鱼 openid 失败: {type(exc).__name__}", flush=True)
+
+
+def _learn_sibling(member_openid: str, nickname: str = "") -> None:
+    if not member_openid:
+        return
+    with _LOCK:
+        if member_openid in _sibling_ids:
+            return
+        _sibling_ids.add(member_openid)
+    _save_siblings()
+    print(f"[handoff] 记住小蓝鱼 openid={member_openid}（{nickname}）", flush=True)
+
+
+_load_siblings()
 
 
 def _nicks() -> set[str]:
@@ -67,8 +104,9 @@ def _observe(ev) -> None:
 
     # 本人在（小蓝鱼）发言：记录活跃、取消待发的提示
     if author_id and (author_id in _sibling_ids or author_name in nicks):
+        if author_name in nicks and author_id not in _sibling_ids:
+            _learn_sibling(author_id, author_name)
         with _LOCK:
-            _sibling_ids.add(author_id)
             pending = _pending.pop(group_key, None)
             timer = _timers.pop(group_key, None)
         if pending is not None:
@@ -94,8 +132,8 @@ def _observe(ev) -> None:
         mname = str(m.get("username") or "")
         if mid and (mid in _sibling_ids or mname in nicks):
             sibling_mentioned = True
-            if mname in nicks and mid:
-                _sibling_ids.add(mid)
+            if mname in nicks and mid and mid not in _sibling_ids:
+                _learn_sibling(mid, mname)
     if self_mentioned or not sibling_mentioned:
         return
 
