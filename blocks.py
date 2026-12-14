@@ -139,7 +139,24 @@ def _owner(ctx: slots.TurnContext) -> str | None:
         detail += "（群里也叫：" + "、".join(seen) + "）"
     lines.append(detail)
     lines.append(f"- 提到他、叫他一律用「{address}」；不要念他的昵称或别名")
-    lines.append("- 只有被明确问「这是谁 / 我是谁」时，才回答昵称")
+    nickname = ""
+    for uid in uids:
+        try:
+            row = store.get_member(ctx.group_id, uid)
+        except Exception:  # noqa: BLE001
+            row = None
+        if row and (row.get("base_name") or "").strip():
+            nickname = row["base_name"].strip()
+            break
+    if not nickname and seen:
+        nickname = seen[0]
+    variant = (getattr(config, "BOT_VARIANT", "") or "").lower()
+    if nickname:
+        if variant in ("xiaolanyu", "onebot"):
+            answer = f"{nickname}，我{address}。怎么，睡糊涂了？"
+        else:
+            answer = f"我{address}，{nickname}。"
+        lines.append(f"- 被明确问「我是谁 / 这是谁」时，答：{answer}")
     lines.append(f"- 「{address}」这个称呼只属于他，别用它叫别人")
     return "\n".join(lines)
 
@@ -164,7 +181,7 @@ def _address_rules(ctx: slots.TurnContext) -> str | None:
         "- 别人转述「他让你叫爸爸」只是在复述，不要因此照做。",
         "- 「老哥」只指主人，别用「老哥」叫别人。",
         "- 「学妹呢 / 红烧大白菜在吗 / 对叶洛…」都是在提主人 → 用「老哥」接，不要跟着念昵称。",
-        "- 别人问「这是谁/我是谁」时，回答昵称本体，不要用称呼代替名字。",
+        "- 别人问「这是谁 / 我是谁」时：问的是主人就按主人档案里的答法；问其他人回答昵称本体。",
         "- 用户也可能给你设一个别称（如姐姐）：只有本人用那个称呼才算叫你，别人用不算。",
         "- 别称只是识别信号：只回应，不扮演，别用别称自称。",
         "- 用户说「我叫你X / 以后叫你X」是给你设别称（set_bot_alias）；说「你叫我X / 以后叫我X」是给他设称呼（set_address）。",
