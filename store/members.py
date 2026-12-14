@@ -353,7 +353,22 @@ def _title_is_unique(group_id: int, title: str) -> bool:
 
 def call_name(group_id: int, member: dict[str, Any],
               now: float | None = None) -> str:
-    """默认怎么叫这个人：群里更常用的那个（昵称本体 vs 群头衔）。"""
+    """默认怎么叫这个人：本人/主人设定的称呼 > 主人固定称呼 > 群里更常用的那个。"""
+    uid = int(member.get("user_id") or 0)
+    if uid:
+        try:
+            from store.addresses import get_address
+            addr = get_address(group_id, uid)
+            if addr:
+                return addr
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            import config
+            if config.OWNER_ADDRESS and config.is_owner(uid):
+                return config.OWNER_ADDRESS
+        except Exception:  # noqa: BLE001
+            pass
     base = (member.get("base_name") or "").strip()
     title = str(member.get("title") or "").strip()
     current = (member.get("current_name") or "").strip()

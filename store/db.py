@@ -166,6 +166,15 @@ CREATE TABLE IF NOT EXISTS claim_codes (
     qq_bound    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_claim_status ON claim_codes(status, expires);
+CREATE TABLE IF NOT EXISTS addresses (
+    group_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    address  TEXT    NOT NULL,
+    source   TEXT    NOT NULL DEFAULT 'self',
+    updated  REAL    NOT NULL,
+    PRIMARY KEY (group_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_addr_group ON addresses(group_id);
 CREATE TABLE IF NOT EXISTS fact_links (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     group_id INTEGER NOT NULL,

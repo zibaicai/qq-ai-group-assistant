@@ -171,6 +171,10 @@ for _part in env("OWNER_IDS", "").replace("，", ",").split(","):
         OWNER_IDS.add(int(_part))
 
 
+# 主人的固定称呼（唯一，且只属于主人）
+OWNER_ADDRESS = env("OWNER_ADDRESS", "").strip()
+
+
 def is_owner(user_id: int | str) -> bool:
     try:
         return int(user_id) in OWNER_IDS

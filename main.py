@@ -26,6 +26,7 @@ import identity
 import onebot
 import proactive
 import roster
+import safety
 import search
 import social as socialmod
 import store
@@ -123,6 +124,9 @@ def _flush(group_id: int) -> None:
         images = images[:3]
         log(f"group={group_id} user={nick}({uid}) 处理 {len(batch)} 条，图片 {len(images)} 张")
         reply = agent.run_agent(int(group_id), int(uid), nick, text, images)
+        reply, banned = safety.sanitize_reply(reply)
+        if banned:
+            log(f"回复含禁用称谓已清理: {banned}")
         at = at_target
         resp = transport.current().send(group_key, reply, at_user=at, reply_to=reply_to)
         if resp.get("status") == "failed":

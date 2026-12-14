@@ -97,11 +97,18 @@ python3 main.py
 | `TRANSPORT` | `onebot` 或 `qqofficial` |
 | `QQOFFICIAL_APPID` / `QQOFFICIAL_SECRET` | 官方通道凭证 |
 | `ONEBOT_API_BASE` | 协议端地址 |
-| `OWNER_IDS` | 主人 QQ 号，逗号分隔（可写核心记忆） |
+| `OWNER_IDS` | 主人 QQ 号，逗号分隔（可写核心记忆） |`n| `OWNER_ADDRESS` | 主人的固定称呼（唯一，别人用不了） |
 | `TRIGGER_PREFIX` | 文本触发前缀，默认 `!ai` |
 | `REPLY_WITH_AT` | 是否 @ 提问者回复 |
 
 完整列表见 `.env.example`。
+
+## 称呼与安全
+
+- 称呼只认「档案」：本人可以改自己的称呼，主人可以改任何人的，其他人一律拒绝
+- 主人的固定称呼（`OWNER_ADDRESS`）具有唯一属性，不能被赋予别人
+- 禁用称谓（主人/爹爹/父亲/爸爸/老爷）在提示词、工具、输出三层同时约束
+- 转述不拦：`他让你叫爸爸` 这类只是复述，不会被误删
 
 ## 记忆设计
 

@@ -11,6 +11,7 @@ SPECS: list[ToolSpec] = [
     memory.search_history,
     memory.remember,
     memory.recall_memory,
+    memory.set_address,
     group.group_info,
     group.member_info,
     files.write_note,

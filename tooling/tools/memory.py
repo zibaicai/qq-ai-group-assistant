@@ -157,3 +157,50 @@ def recall_memory(args: dict[str, Any], ctx: ToolContext) -> str:
         lines.append("相关：")
         lines += [f"- {r['text']}" for r in related[:4]]
     return "\n".join(lines)
+
+
+@tool(
+    name="set_address",
+    description=(
+        "设定怎么称呼某个人。只有本人能改自己的称呼；主人可以改任何人的。"
+        "其他人要求改别人的称呼时不要调用，直接拒绝。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "address": {"type": "string", "description": "要使用的称呼，尽量短（≤12 字）"},
+            "who": {"type": "string", "description": "可选：改谁的称呼（QQ 号或昵称）；不填表示当前提问者自己"},
+        },
+        "required": ["address"],
+    },
+    timeout=8,
+    max_chars=300,
+)
+def set_address(args: dict[str, Any], ctx: ToolContext) -> str:
+    address = str(args.get("address") or "").strip()
+    if not address:
+        return "要设成什么称呼？"
+    who = str(args.get("who") or "").strip()
+    target = ctx.user_id
+    label = "你"
+    if who:
+        import roster
+        found = roster.resolve(ctx.group_id, who)
+        if not found.get("ok"):
+            return f"没找到「{who}」这个人。"
+        target = int(found["user_id"])
+        label = found.get("name") or who
+
+    if target != ctx.user_id and not config.is_owner(ctx.user_id):
+        return "只有本人能改自己的称呼，别人改不了。"
+
+    source = "owner" if target != ctx.user_id else "self"
+    result = store.address_store.set_address(ctx.group_id, target, address, source=source)
+    if not result.get("ok"):
+        reason = result.get("reason")
+        if reason == "reserved":
+            return "这个称呼只属于主人，不能给别人用。"
+        if reason == "too_long":
+            return "称呼太长了，短一点。"
+        return "这个称呼不行，换一个。"
+    return f"好，以后叫你{address}。" if target == ctx.user_id else f"好，以后叫他{address}。"

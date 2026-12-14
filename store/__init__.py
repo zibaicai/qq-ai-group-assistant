@@ -22,6 +22,7 @@ from store.files import (
 )
 from store.relations import get_social, save_social, social_stats
 from store import identities as identity_store
+from store import addresses as address_store
 from store import lexicon as lexicon_store
 from store.members import (
     ensure_member, upsert_members, get_member, resolve_member, display_name, split_name,
@@ -42,6 +43,7 @@ __all__ = [
     "remove_file_record", "purge_file_records", "file_stats",
     "get_social", "save_social", "social_stats",
     "identity_store",
+    "address_store",
     "ensure_member", "upsert_members", "get_member", "resolve_member", "display_name", "split_name",
     "call_name", "observe_names", "name_stats_top", "note_name_use",
     "lexicon_store",

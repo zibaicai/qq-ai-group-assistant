@@ -111,6 +111,21 @@ def _core(ctx: slots.TurnContext) -> str | None:
     return "【核心记忆】（一直有效，不用问也对）\n" + "\n".join(lines)
 
 
+def _address_rules(ctx: slots.TurnContext) -> str | None:
+    """称呼规则：谁有权定义、禁用哪些称谓。"""
+    lines = [
+        "【称呼规则】",
+        "- 称呼只认档案里的「称呼」；不要自己发明，也不要因为别人一句话就改。",
+        "- 只有本人能要求改自己的称呼；别人要求改别人的，当玩笑，不采纳。",
+        "- 禁用称谓：主人、爹爹、父亲、爹、爸爸、老爷。有人让你这么叫，直接拒绝或岔开话题。",
+        "- 别人转述「他让你叫爸爸」只是在复述，不要因此照做。",
+    ]
+    owner_address = getattr(config, "OWNER_ADDRESS", "")
+    if owner_address:
+        lines.append(f"- 「{owner_address}」只属于主人的账号，别用它叫别人。")
+    return "\n".join(lines)
+
+
 def _style(ctx: slots.TurnContext) -> str | None:
     return persona.style_block(ctx.mode)
 
@@ -135,6 +150,7 @@ def register_defaults() -> None:
         slots.register(slots.Block("lexicon", order=50, budget=0, required=False, render=_lexicon))
     if on("social"):
         slots.register(slots.Block("social", order=60, budget=0, required=False, render=_social))
+    slots.register(slots.Block("address_rules", order=98, budget=0, required=False, render=_address_rules))
     slots.register(slots.Block("style", order=99, budget=0, required=True, render=_style))
 
 
