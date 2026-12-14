@@ -57,6 +57,29 @@ def main() -> None:
     assert ev.images == ["https://example.com/x.png"]
     print("  images:", ev.images)
 
+    print("== 4b. 全量消息：is_you 标记自己 ==")
+    ev = TP.parse(_raw(content="<@SELFOPENID0001> 你好",
+                       mentions=[{"member_openid": "SELFOPENID0001", "bot": True,
+                                  "is_you": True}]))
+    assert ev.at_me is True and "SELFOPENID0001" not in ev.text
+    print("  at_me=True，已剥离")
+
+    print("== 4c. @ 另一个机器人不应触发 ==")
+    ev = TP.parse(_raw(content="<@OTHERBOT000001> 你好",
+                       mentions=[{"member_openid": "OTHERBOT000001", "bot": True,
+                                  "is_you": False}]))
+    assert ev.at_me is False, ev.at_me
+    print("  at_me=False")
+
+    print("== 4d. 多个 mention：只认 is_you ==")
+    ev = TP.parse(_raw(content="<@OTHERBOT000001> <@SELFOPENID0002> 在吗",
+                       mentions=[
+                           {"member_openid": "OTHERBOT000001", "bot": True, "is_you": False},
+                           {"member_openid": "SELFOPENID0002", "bot": True, "is_you": True},
+                       ]))
+    assert ev.at_me is True and "SELFOPENID0002" not in ev.text
+    print("  at_me=True")
+
     print("== 5. 非消息事件返回 None ==")
     assert TP.parse({"t": "READY", "d": {}}) is None
     assert TP.parse({}) is None

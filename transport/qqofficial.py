@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 from typing import Any
@@ -59,6 +60,7 @@ class QQOfficialTransport:
         self._thread: threading.Thread | None = None
         self._ready = False
         self._bot_openid = ""
+        self._bot_name = ""
         self._group_by_id: dict[int, str] = {}
         self._msg_seq = 0
         self._hb_thread: threading.Thread | None = None
@@ -217,6 +219,7 @@ class QQOfficialTransport:
         if t == "READY":
             user = d.get("user") or {}
             self._bot_openid = str(user.get("id") or "")
+            self._bot_name = str(user.get("username") or "")
             self._ready = True
             print(f"[qqofficial] 已上线: {user.get('username')} ({self.appid}) bot_openid={self._bot_openid}", flush=True)
             return
@@ -237,20 +240,29 @@ class QQOfficialTransport:
         content = str(d.get("content") or "")
         at_me = t == "GROUP_AT_MESSAGE_CREATE"
 
-        # @ 识别：mentions 里 bot=True 的成员就是机器人自己
-        bot_ids: set[str] = set()
-        if self._bot_openid:
-            bot_ids.add(self._bot_openid)
+        # @ 识别：官方在 mentions 里用 is_you 标记"是否是@的当前bot"。
+        # 之前用 bot=True 判断，会把其他机器人也当成自己（误触发）。
+        you_ids: set[str] = set()
         for m in d.get("mentions") or []:
             if not isinstance(m, dict):
                 continue
             mid = str(m.get("member_openid") or m.get("id") or "")
-            if m.get("bot") is True and mid:
-                bot_ids.add(mid)
-        for mid in bot_ids:
+            if m.get("is_you") is True and mid:
+                you_ids.add(mid)
+            elif self._bot_name and str(m.get("username") or "") == self._bot_name and mid:
+                you_ids.add(mid)
+        # 群@机器人事件不含自身 mention：正文里的 <@自己> 可以顺手记下来
+        if t == "GROUP_AT_MESSAGE_CREATE":
+            learn = re.search(r"<@([0-9A-Fa-f]{16,})>", content)
+            if learn:
+                self._bot_openid = learn.group(1)
+        if self._bot_openid:
+            you_ids.add(self._bot_openid)
+
+        for mid in you_ids:
             if mid and f"<@{mid}>" in content:
                 at_me = True
-        for mid in bot_ids:
+        for mid in you_ids:
             if mid:
                 content = content.replace(f"<@{mid}>", "").strip()
 
