@@ -1,0 +1,264 @@
+"""SQLite 连接、schema 与迁移：整个包共享一个连接。"""
+from __future__ import annotations
+
+import sqlite3
+import threading
+import time
+from typing import Any
+
+from config import DATA_DIR
+
+_LOCK = threading.Lock()
+_CONN = sqlite3.connect(DATA_DIR / "agent.db", check_same_thread=False)
+_CONN.row_factory = sqlite3.Row
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS messages (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id  INTEGER NOT NULL,
+    user_id   INTEGER NOT NULL,
+    nick      TEXT,
+    role      TEXT NOT NULL,          -- user | assistant
+    content   TEXT NOT NULL,
+    chars     INTEGER NOT NULL,
+    pinned    INTEGER NOT NULL DEFAULT 0,
+    created   REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_msg_group ON messages(group_id, id);
+
+CREATE TABLE IF NOT EXISTS facts (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL DEFAULT 0,   -- 0 = 群级事实；>0 = 该用户专属
+    text     TEXT NOT NULL,
+    source   TEXT,
+    created  REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_fact_group ON facts(group_id, id);
+
+CREATE TABLE IF NOT EXISTS summaries (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    upto_id  INTEGER NOT NULL,
+    text     TEXT NOT NULL,
+    created  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS search_cache (
+    key       TEXT PRIMARY KEY,
+    query     TEXT NOT NULL,
+    freshness TEXT NOT NULL,
+    provider  TEXT NOT NULL,
+    results   TEXT NOT NULL,
+    created   REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cache_created ON search_cache(created);
+
+CREATE TABLE IF NOT EXISTS search_log (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts       REAL NOT NULL,
+    group_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    query    TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    cached   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_searchlog_ts ON search_log(ts);
+
+CREATE TABLE IF NOT EXISTS files (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    name     TEXT NOT NULL,
+    path     TEXT NOT NULL,
+    bytes    INTEGER NOT NULL,
+    created  REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_files_user ON files(user_id, created);
+
+CREATE TABLE IF NOT EXISTS social (
+    group_id     INTEGER NOT NULL,
+    user_id      INTEGER NOT NULL,
+    familiarity  REAL NOT NULL DEFAULT 0,
+    vibe         REAL NOT NULL DEFAULT 0,
+    turns        INTEGER NOT NULL DEFAULT 0,
+    last_turn_at REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (group_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS proactive_log (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    ts       REAL NOT NULL,
+    reason   TEXT NOT NULL,
+    sent     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_proactive_ts ON proactive_log(ts);
+
+CREATE TABLE IF NOT EXISTS members (
+    group_id     INTEGER NOT NULL,
+    user_id      INTEGER NOT NULL,
+    current_name TEXT    NOT NULL,
+    norm_name    TEXT    NOT NULL,
+    base_name    TEXT    NOT NULL DEFAULT '',    -- 去掉括号标签后的主名
+    tags         TEXT    NOT NULL DEFAULT '[]',  -- 括号里的备注/标签（称呼，不是事实）
+    title        TEXT    NOT NULL DEFAULT '',    -- 群头衔（群主给的）
+    aliases      TEXT    NOT NULL DEFAULT '[]',
+    in_group     INTEGER NOT NULL DEFAULT 1,
+    first_seen   REAL    NOT NULL,
+    last_seen    REAL    NOT NULL,
+    turns        INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (group_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_members_norm ON members(group_id, norm_name);
+CREATE INDEX IF NOT EXISTS idx_members_seen ON members(group_id, last_seen DESC);
+
+CREATE TABLE IF NOT EXISTS name_stats (
+    group_id  INTEGER NOT NULL,
+    term      TEXT    NOT NULL,
+    kind      TEXT    NOT NULL DEFAULT 'base',
+    hits      INTEGER NOT NULL DEFAULT 0,
+    last_seen REAL    NOT NULL,
+    PRIMARY KEY (group_id, term)
+);
+
+CREATE TABLE IF NOT EXISTS lexicon (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id    INTEGER NOT NULL,
+    term        TEXT    NOT NULL,
+    norm        TEXT    NOT NULL,
+    meaning     TEXT    NOT NULL DEFAULT '',
+    kind        TEXT    NOT NULL DEFAULT 'group_made',
+    confidence  REAL    NOT NULL DEFAULT 0.3,
+    hits        INTEGER NOT NULL DEFAULT 0,
+    users       INTEGER NOT NULL DEFAULT 0,
+    status      TEXT    NOT NULL DEFAULT 'candidate',
+    source      TEXT    NOT NULL DEFAULT 'passive',
+    first_seen  REAL    NOT NULL,
+    last_seen   REAL    NOT NULL,
+    UNIQUE(group_id, norm)
+);
+CREATE INDEX IF NOT EXISTS idx_lex_rank ON lexicon(group_id, status, confidence DESC);
+
+CREATE TABLE IF NOT EXISTS identities (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    platform    TEXT    NOT NULL,
+    group_key   TEXT    NOT NULL,
+    external_id TEXT    NOT NULL,
+    qq          TEXT,
+    display_name TEXT   NOT NULL DEFAULT '',
+    source      TEXT    NOT NULL DEFAULT 'auto',
+    created     REAL    NOT NULL,
+    updated     REAL    NOT NULL,
+    UNIQUE(platform, group_key, external_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ident_qq ON identities(group_key, qq);
+
+CREATE TABLE IF NOT EXISTS claim_codes (
+    code        TEXT    PRIMARY KEY,
+    platform    TEXT    NOT NULL,
+    group_key   TEXT    NOT NULL,
+    external_id TEXT    NOT NULL,
+    status      TEXT    NOT NULL DEFAULT 'pending',
+    created     REAL    NOT NULL,
+    expires     REAL    NOT NULL,
+    used_at     REAL,
+    qq_bound    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_claim_status ON claim_codes(status, expires);
+CREATE TABLE IF NOT EXISTS fact_links (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    a_id     INTEGER NOT NULL,
+    b_id     INTEGER NOT NULL,
+    kind     TEXT    NOT NULL,
+    created  REAL    NOT NULL,
+    UNIQUE(group_id, a_id, b_id, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_links_a ON fact_links(group_id, a_id);
+CREATE INDEX IF NOT EXISTS idx_links_b ON fact_links(group_id, b_id);
+CREATE TABLE IF NOT EXISTS core_memory (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    text     TEXT    NOT NULL,
+    kind     TEXT    NOT NULL DEFAULT 'rule',
+    pinned   INTEGER NOT NULL DEFAULT 1,
+    created  REAL    NOT NULL,
+    updated  REAL    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_core_group ON core_memory(group_id, id);
+"""
+
+with _CONN:
+    _CONN.executescript(_SCHEMA)
+
+# 旧库迁移：facts 表补 user_id 列（新库已含该列）
+_cols = [r["name"] for r in _CONN.execute("PRAGMA table_info(facts)").fetchall()]
+if "user_id" not in _cols:
+    with _LOCK, _CONN:
+        _CONN.execute("ALTER TABLE facts ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0")
+with _LOCK, _CONN:
+    _CONN.execute("CREATE INDEX IF NOT EXISTS idx_fact_user ON facts(group_id, user_id, id)")
+
+# 旧库迁移：members 表补 base_name / tags（括号标签拆分）
+_mcols = [r["name"] for r in _CONN.execute("PRAGMA table_info(members)").fetchall()]
+if _mcols:
+    with _LOCK, _CONN:
+        if "base_name" not in _mcols:
+            _CONN.execute("ALTER TABLE members ADD COLUMN base_name TEXT NOT NULL DEFAULT ''")
+        if "tags" not in _mcols:
+            _CONN.execute("ALTER TABLE members ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
+        if "title" not in _mcols:
+            _CONN.execute("ALTER TABLE members ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+
+# 旧库迁移：facts 表补时间有效性（P1）
+_fcols = [r["name"] for r in _CONN.execute("PRAGMA table_info(facts)").fetchall()]
+if _fcols:
+    with _LOCK, _CONN:
+        if "valid_from" not in _fcols:
+            _CONN.execute("ALTER TABLE facts ADD COLUMN valid_from REAL NOT NULL DEFAULT 0")
+        if "valid_to" not in _fcols:
+            _CONN.execute("ALTER TABLE facts ADD COLUMN valid_to REAL")
+        if "superseded_by" not in _fcols:
+            _CONN.execute("ALTER TABLE facts ADD COLUMN superseded_by INTEGER")
+        if "topic" not in _fcols:
+            _CONN.execute("ALTER TABLE facts ADD COLUMN topic TEXT NOT NULL DEFAULT ''")
+        _CONN.execute("UPDATE facts SET valid_from = created WHERE valid_from = 0")
+        _CONN.execute(
+            "CREATE INDEX IF NOT EXISTS idx_facts_active"
+            " ON facts(group_id, user_id, valid_to)"
+        )
+        _CONN.execute(
+            "CREATE INDEX IF NOT EXISTS idx_facts_topic"
+            " ON facts(group_id, user_id, topic, valid_to)"
+        )
+
+
+
+
+
+# FTS5 全文索引（P3）：中文用 trigram，短查询回退 LIKE
+_FTS_READY = False
+try:
+    with _LOCK, _CONN:
+        _CONN.execute(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts"
+            " USING fts5(content, tokenize='trigram')"
+        )
+        _CONN.execute(
+            "CREATE TRIGGER IF NOT EXISTS trg_msg_ai AFTER INSERT ON messages BEGIN"
+            " INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content); END"
+        )
+        _CONN.execute(
+            "CREATE TRIGGER IF NOT EXISTS trg_msg_ad AFTER DELETE ON messages BEGIN"
+            " DELETE FROM messages_fts WHERE rowid = old.id; END"
+        )
+        # 回填已有消息（幂等：只补索引里没有的）
+        _CONN.execute(
+            "INSERT INTO messages_fts(rowid, content)"
+            " SELECT id, content FROM messages"
+            " WHERE id NOT IN (SELECT rowid FROM messages_fts)"
+        )
+    _FTS_READY = True
+except Exception as _exc:  # noqa: BLE001
+    print(f"[fts] unavailable: {type(_exc).__name__}", flush=True)

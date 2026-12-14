@@ -1,0 +1,148 @@
+# QQ 群 AI 助手（小蓝鱼）
+
+> 接入 DeepSeek 的 QQ 群助手：有人格、有长期记忆、听得懂群梗，支持 **QQ 官方机器人** 与 **OneBot** 双通道，纯 Python 标准库实现。
+
+[![Python](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/)
+[![License](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+[![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](./)
+[![Platform](https://img.shields.io/badge/platform-QQ%20official%20%7C%20OneBot-orange)]()
+
+An LLM-powered QQ group assistant with dual transports (official QQ bot & OneBot),
+persona, long-term memory, group-slang learning, and relationship-aware replies.
+Zero third-party dependencies.
+
+---
+
+## 它和普通 QQ 机器人有什么不同
+
+大多数 QQ 机器人是"接个模型，@ 一下就回"。这个项目解决的是 **"怎么让它在群里像个人"**：
+
+| 能力 | 说明 |
+|---|---|
+| **人格分层** | 规则 / 说话风格 / 场合模式（闲聊、玩笑、正经）三层，模式由规则判定，零额外成本 |
+| **长期记忆** | 事实带时间有效性：新说法会让旧说法失效，不删除历史，可回溯"他以前怎样、现在怎样" |
+| **核心记忆** | 少量常驻设定（群规矩、机器人自己的偏好），不参与淘汰 |
+| **群梗学习** | 只采集"被引号标出或被解释过"的词，不乱猜；带置信度与衰减 |
+| **关系感知** | 按互动频次与气氛调整语气，不改变事实判断 |
+| **称呼统计** | 统计群里实际怎么叫人（昵称 vs 群头衔），决定默认称呼，备注永不念出 |
+| **双通道** | 同一套业务代码，两行配置在官方机器人与 OneBot 之间切换 |
+| **零依赖** | 不用 requests、不用向量库，SQLite + 标准库即可运行 |
+
+## 架构
+
+```
+transport/           传输层：Event / Capabilities / Transport 协议
+  onebot.py            OneBot 11（本地协议端，能力最全）
+  qqofficial.py        QQ 官方机器人（WebSocket 出站，需 AppID/Secret）
+     │  统一 Event（platform / group / user / text / images / reply_to）
+     ▼
+main.py              事件调度、合并窗口、限流、健康检查
+     │
+     ├── identity.py     外部 ID → 内部 uid（QQ 号直通 / openid 代理键）
+     ├── agent.py        DeepSeek 调用 + 工具循环
+     ├── slots.py        上下文插槽（带顺序、预算、必需性）
+     ├── blocks.py       注入块（规则/人设/群情/事实/称呼/梗/关系/模式）
+     ├── store/          SQLite：消息、事实、核心记忆、关系、成员、梗、身份
+     └── tooling/        工具注册表（搜索、记忆、群情、文件）
+```
+
+## 快速开始
+
+### 1. 克隆与配置
+
+```bash
+git clone https://github.com/zibaicai/qq-ai-group-assistant.git
+cd qq-ai-group-assistant
+cp .env.example .env
+$EDITOR .env      # 填 DEEPSEEK_API_KEY，以及一种通道的配置
+```
+
+### 2. 选择通道
+
+**A. OneBot（本地协议端，能力最全）**
+
+```ini
+TRANSPORT=onebot
+ONEBOT_API_BASE=http://127.0.0.1:7001
+```
+
+需要一个 OneBot 11 协议端（如 LLOneBot / NapCat）登录一个 QQ 小号。
+
+**B. QQ 官方机器人（WebSocket 出站，不需要公网 IP）**
+
+```ini
+TRANSPORT=qqofficial
+QQOFFICIAL_APPID=你的AppID
+QQOFFICIAL_SECRET=你的AppSecret
+```
+
+在 [QQ 开放平台](https://q.qq.com) 创建机器人并拉进群；群主在机器人资料页开启
+「机器人可获取的群聊消息范围 → 获取群内全部消息」。
+
+> 官方通道没有 QQ 号、成员名册与群头衔，相关工具会自动降级为"如实说查不到"。
+
+### 3. 运行
+
+```bash
+python3 main.py
+```
+
+打开 `http://127.0.0.1:18080/health` 查看状态。
+
+## 配置
+
+| 键 | 说明 |
+|---|---|
+| `DEEPSEEK_API_KEY` | 必填 |
+| `TRANSPORT` | `onebot` 或 `qqofficial` |
+| `QQOFFICIAL_APPID` / `QQOFFICIAL_SECRET` | 官方通道凭证 |
+| `ONEBOT_API_BASE` | 协议端地址 |
+| `OWNER_IDS` | 主人 QQ 号，逗号分隔（可写核心记忆） |
+| `TRIGGER_PREFIX` | 文本触发前缀，默认 `!ai` |
+| `REPLY_WITH_AT` | 是否 @ 提问者回复 |
+
+完整列表见 `.env.example`。
+
+## 记忆设计
+
+```
+窗口层   messages        加权淘汰 + 摘要回填
+核心层   core_memory     常驻，不参与淘汰
+事实层   facts           时间有效性（valid_from / valid_to）+ topic 取代 + 链接
+检索层   FTS5            中文 trigram + bm25，短词回退 LIKE
+人物层   members / social 昵称、标签、头衔、关系基调
+梗层     lexicon         引号/解释采集 + 置信度衰减
+```
+
+一条事实被新说法取代时，旧事实不会被删除，而是记录 `valid_to` 与取代链，
+所以既知道"现在"，也能回答"以前"。
+
+## 测试
+
+```bash
+for t in selftest*.py; do python3 "$t" || echo "FAIL $t"; done
+python3 lint_imports.py     # 分层依赖检查
+```
+
+16 个自检文件覆盖人格判定、插槽、记忆、检索、链接、称呼、认领、双通道解析与导入方向。
+
+## 路线图
+
+- [ ] QQ 官方通道的 Markdown / 按钮消息
+- [ ] 跨通道身份对账（openid ↔ QQ 号）
+- [ ] 每日离线记忆合并
+- [ ] Web 配置面板
+
+## 贡献
+
+见 [CONTRIBUTING.md](./CONTRIBUTING.md)。欢迎提 issue 说清使用场景与期望行为。
+
+## 说明
+
+- 本项目仅用于学习与自用。使用 OneBot 通道时请遵守相关平台规范。
+- 群聊数据默认只存在本地 SQLite（`data/`），不会被本项目上传；请勿把 `data/` 提交到仓库。
+- 仓库不含任何真实群号、账号或密钥。
+
+## License
+
+[MIT](./LICENSE)

@@ -1,0 +1,292 @@
+"""事实层：群级/用户级长期事实，带时间有效性（P1）。
+
+规则：
+- 只增不删：失效靠 valid_to 标记，历史仍可查
+- 冲突判定靠 topic（窄槽位）：同 (群, 用户, topic) 的新说法取代旧说法
+- 没给 topic 只做完全相同文本去重
+"""
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from store.db import _CONN, _LOCK, DATA_DIR
+
+
+def add_fact(group_id: int, text: str, source: str = "", user_id: int = 0,
+             topic: str = "", now: float | None = None) -> dict[str, Any] | None:
+    """写入一条事实。
+
+    user_id=0 表示群级事实；>0 表示该用户专属。
+    topic 非空且已有同槽位的有效事实时，旧事实置为失效。
+    返回 {id, text, topic, superseded} 或 None（空文本/重复）。
+    """
+    text = (text or "").strip()
+    if not text:
+        return None
+    topic = (topic or "").strip()[:24]
+    stamp = time.time() if now is None else now
+
+    with _LOCK, _CONN:
+        dup = _CONN.execute(
+            "SELECT id FROM facts WHERE group_id=? AND user_id=? AND text=?"
+            " AND valid_to IS NULL LIMIT 1",
+            (group_id, user_id, text),
+        ).fetchone()
+        if dup:
+            return None
+
+        superseded: int | None = None
+        if topic:
+            old = _CONN.execute(
+                "SELECT id FROM facts WHERE group_id=? AND user_id=? AND topic=?"
+                " AND valid_to IS NULL ORDER BY id DESC LIMIT 1",
+                (group_id, user_id, topic),
+            ).fetchone()
+            if old:
+                superseded = int(old["id"])
+
+        cur = _CONN.execute(
+            "INSERT INTO facts(group_id,user_id,text,source,created,"
+            " valid_from,valid_to,superseded_by,topic) VALUES (?,?,?,?,?,?,NULL,NULL,?)",
+            (group_id, user_id, text, source, stamp, stamp, topic),
+        )
+        new_id = int(cur.lastrowid)
+
+        if superseded is not None:
+            _CONN.execute(
+                "UPDATE facts SET valid_to=?, superseded_by=? WHERE id=?",
+                (stamp, new_id, superseded),
+            )
+            _link(group_id, superseded, new_id, "evolution", stamp)
+            _link(group_id, new_id, superseded, "evolution", stamp)
+
+        # 同用户的相邻事实建"上下文"链，最多连最近 2 条有效事实
+        neighbours = _CONN.execute(
+            "SELECT id FROM facts WHERE group_id=? AND user_id=? AND id!=?"
+            " AND valid_to IS NULL ORDER BY id DESC LIMIT 2",
+            (group_id, user_id, new_id),
+        ).fetchall()
+        for row in neighbours:
+            _link(group_id, new_id, int(row["id"]), "context", stamp)
+
+    return {"id": new_id, "text": text, "topic": topic, "superseded": superseded}
+
+
+def _link(group_id: int, a_id: int, b_id: int, kind: str, stamp: float) -> None:
+    """建一条事实链接（幂等）。调用方已持有 _CONN/_LOCK。"""
+    if a_id == b_id:
+        return
+    _CONN.execute(
+        "INSERT OR IGNORE INTO fact_links(group_id,a_id,b_id,kind,created)"
+        " VALUES (?,?,?,?,?)",
+        (group_id, a_id, b_id, kind, stamp),
+    )
+
+
+def facts_related(group_id: int, fact_ids: list[int], limit: int = 6) -> list[dict[str, Any]]:
+    """取这些事实的一跳邻居（含链接类型），用于多跳回忆。"""
+    ids = [int(x) for x in (fact_ids or []) if x]
+    if not ids:
+        return []
+    marks = ",".join("?" for _ in ids)
+    sql = (
+        "SELECT DISTINCT f.id, f.text, f.user_id, f.topic, f.valid_to, l.kind"
+        " FROM fact_links l JOIN facts f"
+        "   ON f.id = CASE WHEN l.a_id IN (" + marks + ") THEN l.b_id ELSE l.a_id END"
+        " WHERE l.group_id=? AND (l.a_id IN (" + marks + ") OR l.b_id IN (" + marks + "))"
+        " LIMIT ?"
+    )
+    params = ids + [group_id] + ids + ids + [max(1, limit)]
+    with _LOCK:
+        rows = _CONN.execute(sql, params).fetchall()
+    return [dict(r) for r in rows]
+
+
+def fact_links_of(group_id: int, fact_id: int) -> list[dict[str, Any]]:
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT a_id, b_id, kind FROM fact_links WHERE group_id=?"
+            " AND (a_id=? OR b_id=?) ORDER BY id ASC",
+            (group_id, fact_id, fact_id),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def link_stats(group_id: int) -> dict[str, int]:
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT kind, COUNT(*) c FROM fact_links WHERE group_id=? GROUP BY kind",
+            (group_id,),
+        ).fetchall()
+    out = {r["kind"]: int(r["c"]) for r in rows}
+    out["total"] = sum(out.values())
+    return out
+
+
+def _active_clause(alias: str = "") -> str:
+    return f"{alias}valid_to IS NULL"
+
+
+def facts_for(group_id: int, user_id: int = 0, limit: int = 8) -> tuple[list[str], list[str]]:
+    """返回 (群级事实, 该用户专属事实)，只含当前有效的。"""
+    with _LOCK:
+        group_rows = _CONN.execute(
+            "SELECT text FROM facts WHERE group_id=? AND user_id=0 AND valid_to IS NULL"
+            " ORDER BY id DESC LIMIT ?",
+            (group_id, limit),
+        ).fetchall()
+        user_rows = _CONN.execute(
+            "SELECT text FROM facts WHERE group_id=? AND user_id=? AND valid_to IS NULL"
+            " ORDER BY id DESC LIMIT ?",
+            (group_id, user_id, limit),
+        ).fetchall()
+    return [r["text"] for r in group_rows], [r["text"] for r in user_rows]
+
+
+def list_facts(group_id: int, user_id: int = 0, limit: int = 8) -> list[str]:
+    """群级 + 用户级（仅有效），群级在前。"""
+    group_rows, user_rows = facts_for(group_id, user_id, limit)
+    return group_rows + user_rows
+
+
+def facts_as_of(group_id: int, user_id: int, ts: float,
+                limit: int = 20) -> list[dict[str, Any]]:
+    """某个时间点成立的事实（历史回溯用）。"""
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT id, text, topic, valid_from, valid_to FROM facts"
+            " WHERE group_id=? AND (user_id=? OR user_id=0)"
+            " AND valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)"
+            " ORDER BY id DESC LIMIT ?",
+            (group_id, user_id, ts, ts, limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def fact_timeline(group_id: int, user_id: int, topic: str = "",
+                  limit: int = 20) -> list[dict[str, Any]]:
+    """某个用户（或某个槽位）的事实演变时间线。"""
+    sql = ("SELECT id, text, topic, valid_from, valid_to, superseded_by FROM facts"
+           " WHERE group_id=? AND user_id=?")
+    params: list[Any] = [group_id, user_id]
+    if topic:
+        sql += " AND topic=?"
+        params.append(topic)
+    sql += " ORDER BY id ASC LIMIT ?"
+    params.append(limit)
+    with _LOCK:
+        rows = _CONN.execute(sql, params).fetchall()
+    return [dict(r) for r in rows]
+
+
+def forget(group_id: int, user_id: int, keyword: str,
+           now: float | None = None) -> int:
+    """让包含关键词的有效事实失效（用户明确说要忘掉时用）。"""
+    keyword = (keyword or "").strip()
+    if not keyword:
+        return 0
+    stamp = time.time() if now is None else now
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "UPDATE facts SET valid_to=? WHERE group_id=? AND user_id=?"
+            " AND valid_to IS NULL AND text LIKE ?",
+            (stamp, group_id, user_id, f"%{keyword}%"),
+        )
+        return cur.rowcount
+
+
+def fact_stats(group_id: int) -> dict[str, int]:
+    with _LOCK:
+        row = _CONN.execute(
+            "SELECT"
+            " SUM(CASE WHEN valid_to IS NULL THEN 1 ELSE 0 END) active,"
+            " SUM(CASE WHEN valid_to IS NOT NULL THEN 1 ELSE 0 END) expired"
+            " FROM facts WHERE group_id=?",
+            (group_id,),
+        ).fetchone()
+    return {"active": int(row["active"] or 0), "expired": int(row["expired"] or 0)}
+
+
+def get_summary(group_id: int) -> tuple[int, str]:
+    with _LOCK:
+        row = _CONN.execute(
+            "SELECT upto_id, text FROM summaries WHERE group_id=? ORDER BY id DESC LIMIT 1",
+            (group_id,),
+        ).fetchone()
+    return (int(row["upto_id"]), row["text"]) if row else (0, "")
+
+
+def set_summary(group_id: int, upto_id: int, text: str) -> None:
+    with _LOCK, _CONN:
+        _CONN.execute(
+            "INSERT INTO summaries(group_id,upto_id,text,created) VALUES (?,?,?,?)",
+            (group_id, upto_id, text, time.time()),
+        )
+        _CONN.execute(
+            "DELETE FROM summaries WHERE group_id=? AND id NOT IN "
+            "(SELECT id FROM summaries WHERE group_id=? ORDER BY id DESC LIMIT 3)",
+            (group_id, group_id),
+        )
+
+
+# ---------- 核心记忆（P2）：常驻，不参与淘汰 ----------
+
+CORE_MAX = 8
+
+
+def core_add(group_id: int, text: str, kind: str = "rule",
+             now: float | None = None) -> dict[str, Any] | None:
+    """写入一条核心记忆；超出上限时淘汰最旧的未置顶项。"""
+    text = (text or "").strip()[:200]
+    if not text:
+        return None
+    stamp = time.time() if now is None else now
+    with _LOCK, _CONN:
+        dup = _CONN.execute(
+            "SELECT id FROM core_memory WHERE group_id=? AND text=? LIMIT 1",
+            (group_id, text),
+        ).fetchone()
+        if dup:
+            return {"id": int(dup["id"]), "text": text, "duplicate": True}
+        cur = _CONN.execute(
+            "INSERT INTO core_memory(group_id,text,kind,pinned,created,updated)"
+            " VALUES (?,?,?,1,?,?)",
+            (group_id, text, kind, stamp, stamp),
+        )
+        new_id = int(cur.lastrowid)
+        extra = _CONN.execute(
+            "SELECT id FROM core_memory WHERE group_id=? ORDER BY id ASC", (group_id,)
+        ).fetchall()
+        for row in extra[: max(0, len(extra) - CORE_MAX)]:
+            _CONN.execute("DELETE FROM core_memory WHERE id=?", (row["id"],))
+    return {"id": new_id, "text": text, "duplicate": False}
+
+
+def core_list(group_id: int, limit: int = CORE_MAX) -> list[str]:
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT text FROM core_memory WHERE group_id=? ORDER BY id ASC LIMIT ?",
+            (group_id, max(1, limit)),
+        ).fetchall()
+    return [r["text"] for r in rows]
+
+
+def core_remove(group_id: int, keyword: str) -> int:
+    keyword = (keyword or "").strip()
+    if not keyword:
+        return 0
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "DELETE FROM core_memory WHERE group_id=? AND text LIKE ?",
+            (group_id, f"%{keyword}%"),
+        )
+        return cur.rowcount
+
+
+def core_stats(group_id: int) -> dict[str, int]:
+    with _LOCK:
+        c = _CONN.execute(
+            "SELECT COUNT(*) c FROM core_memory WHERE group_id=?", (group_id,)
+        ).fetchone()["c"]
+    return {"core": int(c), "max": CORE_MAX}

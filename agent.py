@@ -1,0 +1,291 @@
+"""Agent 核心：上下文组装 + 加权淘汰 + DeepSeek 工具循环。"""
+from __future__ import annotations
+
+import json
+import time
+import urllib.error
+import urllib.request
+from typing import Any
+
+import blocks  # noqa: F401  注册标准注入块
+import config
+import media
+import netx
+import persona
+import slots
+import store
+from tooling import app as toolapp
+from tooling.spec import ToolContext
+
+# ---------- 上下文 ----------
+
+def _score(msg: dict[str, Any], index: int, total: int) -> float:
+    s = 0.0
+    if msg.get("pinned"):
+        s += 3.0
+    s += (index + 1) / max(total, 1)            # recency：越新越高
+    content = msg.get("content") or ""
+    if len(content) > 30 or "？" in content or "?" in content:
+        s += 0.8                                 # importance：长消息/提问
+    return s
+
+
+def _pairs(msgs: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """把 用户→助手 配成对，避免只丢一半。"""
+    out: list[list[dict[str, Any]]] = []
+    i = 0
+    while i < len(msgs):
+        cur = msgs[i]
+        if cur["role"] == "user" and i + 1 < len(msgs) and msgs[i + 1]["role"] == "assistant":
+            out.append([cur, msgs[i + 1]])
+            i += 2
+        else:
+            out.append([cur])
+            i += 1
+    return out
+
+
+def _trim(group_id: int, msgs: list[dict[str, Any]], budget: int) -> list[dict[str, Any]]:
+    """按权重淘汰，被淘汰的压成摘要存起来（不丢信息）。"""
+    total_chars = sum(m["chars"] for m in msgs)
+    if total_chars <= budget and len(msgs) <= config.WINDOW_KEEP:
+        return msgs
+
+    groups = _pairs(msgs)
+    scored = []
+    for gi, pair in enumerate(groups):
+        score = max(_score(m, i, len(msgs)) for i, m in enumerate(pair))
+        scored.append((score, gi, pair))
+    scored.sort(key=lambda x: x[0])          # 分数低的先淘汰
+
+    keep_ids = {id(m) for m in msgs}
+    dropped: list[dict[str, Any]] = []
+    for score, gi, pair in scored:
+        if total_chars <= budget and len(keep_ids) <= config.WINDOW_KEEP:
+            break
+        if all(m.get("pinned") for m in pair):
+            continue
+        for m in pair:
+            if id(m) in keep_ids:
+                keep_ids.discard(id(m))
+                total_chars -= m["chars"]
+                if not m.get("pinned"):
+                    dropped.append(m)
+    kept = [m for m in msgs if id(m) in keep_ids]
+
+    if dropped:
+        _append_summary(group_id, dropped)
+    return kept
+
+
+def _append_summary(group_id: int, dropped: list[dict[str, Any]]) -> None:
+    upto_id, old = store.get_summary(group_id)
+    lines = [old] if old else []
+    for m in dropped:
+        who = m.get("nick") or ("助手" if m["role"] == "assistant" else "某人")
+        text = (m["content"] or "").replace("\n", " ")[:60]
+        lines.append(f"{who}: {text}")
+    summary = "\n".join(lines[-40:])
+    if len(summary) > 1500:
+        summary = summary[-1500:]
+    store.set_summary(group_id, max(upto_id, dropped[-1]["id"]), summary)
+
+
+def build_messages(group_id: int, user_id: int = 0, nick: str = "",
+                   mode: str = persona.MODE_TASK, text: str = "") -> list[dict[str, Any]]:
+    """组装上下文。注入块在 blocks.py 里注册，这里只负责取数据与装箱。"""
+    group_facts, user_facts = store.facts_for(group_id, user_id, limit=8)
+    try:
+        social_state = store.get_social(group_id, user_id)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[ctx] social unavailable: {type(exc).__name__}", flush=True)
+        social_state = None
+    try:
+        member = store.get_member(group_id, user_id)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[ctx] member unavailable: {type(exc).__name__}", flush=True)
+        member = None
+    try:
+        lexicon_hits = store.lexicon_store.match(group_id, text) if text else []
+    except Exception as exc:  # noqa: BLE001
+        print(f"[ctx] lexicon unavailable: {type(exc).__name__}", flush=True)
+        lexicon_hits = []
+    try:
+        core_items = store.core_list(group_id)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[ctx] core unavailable: {type(exc).__name__}", flush=True)
+        core_items = []
+
+    ctx = slots.TurnContext(
+        group_id=group_id,
+        user_id=user_id,
+        nick=nick,
+        mode=mode,
+        group_profile=config.GROUP_PROFILE,
+        group_facts=group_facts,
+        user_facts=user_facts,
+        social=social_state,
+        member=member,
+        lexicon=lexicon_hits,
+        core=core_items,
+        now=time.time(),
+    )
+    system = slots.render_system(ctx, total_budget=config.INJECT_CHAR_BUDGET)
+    messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
+
+    upto_id, summary = store.get_summary(group_id)
+    if summary:
+        messages.append({"role": "assistant", "content": "【此前对话摘要】\n" + summary})
+
+    window = [m for m in store.recent_messages(group_id, limit=60) if m["id"] > upto_id]
+    window = _trim(group_id, window, config.CONTEXT_CHAR_BUDGET)
+    for m in window:
+        if m["role"] == "user":
+            messages.append({"role": "user", "content": f"[{m['nick'] or m['user_id']}]: {m['content']}"})
+        else:
+            messages.append({"role": "assistant", "content": m["content"]})
+    return messages
+
+
+# ---------- DeepSeek ----------
+
+def _post_chat(payload: dict[str, Any]) -> dict[str, Any]:
+    if not config.DEEPSEEK_API_KEY:
+        raise RuntimeError("未配置 DEEPSEEK_API_KEY（见 .env.example）")
+    req = urllib.request.Request(
+        config.DEEPSEEK_BASE_URL + "/chat/completions",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {config.DEEPSEEK_API_KEY}",
+        },
+        method="POST",
+    )
+    with netx.open_url(req, timeout=120) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+def run_agent(group_id: int, user_id: int, nick: str, text: str,
+              images: list[str] | None = None) -> str:
+    """处理一条（或合并后的）消息，返回要发到群里的文本。"""
+    images = images or []
+    stored = text or (f"[图片×{len(images)}]" if images else "")
+    store.add_message(group_id, user_id, nick, "user", stored, pinned=True)
+
+    mode = persona.classify(text, has_image=bool(images))
+    messages = build_messages(group_id, user_id, nick, mode, text)
+
+    # 有图片时，把最后一条用户消息改成多模态内容
+    if images and messages and messages[-1]["role"] == "user":
+        parts: list[dict[str, Any]] = [{"type": "text", "text": messages[-1]["content"]}]
+        ok = 0
+        for url in images[:3]:
+            data_url, err = media.fetch_image_as_data_url(url)
+            if data_url:
+                parts.append({"type": "image_url", "image_url": {"url": data_url}})
+                ok += 1
+            else:
+                print(f"[media] 图片跳过：{err}", flush=True)
+        if ok == 0:
+            parts[0]["text"] += "\n（用户发来的图片无法读取，请说明你看不到图片）"
+        messages[-1] = {"role": "user", "content": parts}
+    turn_id = f"{group_id}:{user_id}:{int(time.time() * 1000)}"
+    tctx = ToolContext(group_id=group_id, user_id=user_id, nick=nick,
+                       turn_id=turn_id, raw_text=text, is_private=False)
+    for _ in range(config.MAX_TOOL_ROUNDS):
+        params = persona.sampling(mode)
+        payload = {
+            "model": config.DEEPSEEK_MODEL,
+            "messages": messages,
+            "tools": toolapp.registry.schemas(("group",)),
+            "tool_choice": "auto",
+            "temperature": params["temperature"],
+            "max_tokens": params["max_tokens"],
+        }
+        try:
+            data = _post_chat(payload)
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", "replace")[:300]
+            return f"模型调用失败（HTTP {exc.code}）：{body}"
+        except Exception as exc:  # noqa: BLE001
+            return f"模型调用失败：{type(exc).__name__}: {exc}"
+
+        msg = (data.get("choices") or [{}])[0].get("message") or {}
+        calls = msg.get("tool_calls") or []
+        if not calls:
+            reply = (msg.get("content") or "").strip() or "（没有生成内容）"
+            print(f"[persona] mode={mode} reply_len={len(reply)}", flush=True)
+            store.add_message(group_id, 0, "assistant", "assistant", reply)
+            return reply
+
+        messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+        # 一旦要调工具就说明是正事：后续轮次切回认真模式，避免被短输出截断
+        mode = persona.MODE_TASK
+        for call in calls:
+            fn = (call.get("function") or {}).get("name") or ""
+            raw_args = (call.get("function") or {}).get("arguments") or "{}"
+            try:
+                args = json.loads(raw_args) if raw_args.strip() else {}
+            except json.JSONDecodeError:
+                args = {}
+            result = toolapp.runner.invoke(fn, args, tctx).for_model()
+            messages.append({
+                "role": "tool",
+                "tool_call_id": call.get("id", ""),
+                "content": result[:4000],
+            })
+
+    # 工具轮数用尽，强制收口
+    messages.append({"role": "user", "content": "（工具调用轮数已达上限，请直接给出结论，不要再调用工具。）"})
+    try:
+        data = _post_chat({
+            "model": config.DEEPSEEK_MODEL,
+            "messages": messages,
+            "temperature": 0.3,
+        })
+        reply = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "（超时）"
+    except Exception as exc:  # noqa: BLE001
+        reply = f"收尾阶段失败：{type(exc).__name__}: {exc}"
+    reply = reply.strip()
+    store.add_message(group_id, 0, "assistant", "assistant", reply)
+    return reply
+
+
+_PROACTIVE_HINT = {
+    "named": "有人提到了你的名字，但没正式叫你。",
+    "help": "群里有人求助，可能还没人接。",
+    "random": "群里正在聊，气氛还行。",
+}
+
+
+def run_proactive(group_id: int, reason: str, recent: list[tuple[str, str]]) -> str:
+    """主动发言：返回要说的话；空串表示这次不说话。"""
+    if not recent:
+        return ""
+    lines = [f"{nick}: {text}" for nick, text in recent[-8:]]
+    hint = _PROACTIVE_HINT.get(reason, "群里在聊天。")
+    prompt = (
+        "下面是本群最近的对话：\n"
+        + "\n".join(lines)
+        + f"\n\n背景：{hint}\n"
+        "判断：现在插一句话，对群友是帮助还是打扰？\n"
+        "如果确实能补充有用信息、或有人在等你回应，就用一两句话自然回应（不超过 60 字，口语化，不要寒暄）；\n"
+        "否则只输出 [PASS]，不要输出任何解释。"
+    )
+    try:
+        data = _post_chat({
+            "model": config.DEEPSEEK_MODEL,
+            "messages": [
+                {"role": "system", "content": config.SYSTEM_RULES},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0.5,
+            "max_tokens": 160,
+        })
+    except Exception:  # noqa: BLE001
+        return ""
+    out = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    out = out.strip()
+    if not out or "PASS" in out.upper():
+        return ""
+    return out[:600]

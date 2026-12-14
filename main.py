@@ -1,0 +1,426 @@
+"""入口：事件 -> 触发判定 -> 合并窗口 -> 单群串行 -> Agent -> 回群。
+
+启动：python main.py
+"""
+from __future__ import annotations
+
+import sys
+import atexit
+import threading
+import time
+import traceback
+from collections import deque
+from typing import Any
+
+# 控制台中文输出：避免 GBK 控制台乱码
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
+
+import agent
+import config
+import health
+import identity
+import onebot
+import proactive
+import roster
+import search
+import social as socialmod
+import store
+import sync
+import transport
+from tooling import app as toolapp
+from transport.onebot import OneBotTransport
+
+# 健康探针注册：各模块自己报告，传输层只负责汇总
+health.register("search", search.health)
+health.register("tools", toolapp.health)
+health.register("social", socialmod.health)
+health.register("roster", roster.health)
+
+# 群情/名册需要调用 OneBot，但 roster 不 import 传输层，由这里注入
+roster.configure(onebot.api_call)
+
+# 传输层注册：业务只认 transport.Event
+transport.register(OneBotTransport())
+if config.QQOFFICIAL_APPID and config.QQOFFICIAL_SECRET:
+    from transport.qqofficial import QQOfficialTransport
+    transport.register(QQOfficialTransport(config.QQOFFICIAL_APPID, config.QQOFFICIAL_SECRET))
+if config.TRANSPORT in transport.registered():
+    transport.use(config.TRANSPORT)
+else:
+    transport.use("onebot")
+health.register("platform", lambda: {
+    "name": transport.active_name(),
+    "capabilities": vars(transport.current().capabilities),
+})
+
+# 同步/认领接口：业务路由注入传输层
+onebot.set_api_router(sync.handle, sync.handle_get)
+
+PID_FILE = config.DATA_DIR / "agent.pid"
+
+# 每组一个待处理批次 + 一个处理锁
+_pending: dict[int, list[tuple[str, int, str, str, list[str], int | None, str | None]]] = {}
+_timers: dict[int, threading.Timer] = {}
+_locks: dict[int, threading.Lock] = {}
+_cooldown: dict[tuple[int, int], float] = {}
+_state_guard = threading.Lock()
+_handled = 0
+
+
+def log(msg: str) -> None:
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def _nick(event: dict[str, Any]) -> str:
+    sender = event.get("sender") or {}
+    return str(sender.get("card") or sender.get("nickname") or event.get("user_id") or "某人")
+
+
+# 机器人身份（启动后由 get_login_info 填充），用于文本 @ 兜底
+_BOT = {"uin": "", "nick": ""}
+
+
+def _strip_text_mention(text: str) -> tuple[str, bool]:
+    """兜底：把开头的 "@昵称" / "@QQ号" 当作文本形式的 @。
+
+    某些协议端（或手打的 @）不会生成 at 段，只会留在 text 里。
+    """
+    if not text:
+        return text, False
+    t = text.lstrip()
+    for token in (x for x in (_BOT.get("nick"), _BOT.get("uin")) if x):
+        for pat in (f"@{token}", f"@{token}\u2005", f"@{token} "):
+            if t.startswith(pat):
+                return t[len(pat):].lstrip(" :：，,"), True
+    return text, False
+
+
+def _flush(group_id: int) -> None:
+    with _state_guard:
+        batch = _pending.pop(group_id, [])
+        _timers.pop(group_id, None)
+    if not batch:
+        return
+    lock = _locks.setdefault(group_id, threading.Lock())
+    if not lock.acquire(blocking=False):
+        # 上一个还在跑：把这条并回队列，稍后再试
+        with _state_guard:
+            _pending.setdefault(group_id, []).extend(batch)
+            _timers[group_id] = threading.Timer(3.0, _flush, args=(group_id,))
+            _timers[group_id].daemon = True
+            _timers[group_id].start()
+        return
+    try:
+        group_key, uid, nick, text, images, at_target, reply_to = batch[-1]
+        if len(batch) > 1:
+            text = "\n".join(f"[{n}]: {t}" for _, _, n, t, _, _, _ in batch)
+            for _, _, _, _, imgs, _, _ in batch:
+                images = images + [u for u in imgs if u not in images]
+        images = images[:3]
+        log(f"group={group_id} user={nick}({uid}) 处理 {len(batch)} 条，图片 {len(images)} 张")
+        reply = agent.run_agent(int(group_id), int(uid), nick, text, images)
+        at = at_target
+        resp = transport.current().send(group_key, reply, at_user=at, reply_to=reply_to)
+        if resp.get("status") == "failed":
+            log(f"发送失败，2 秒后重试一次：{resp.get('error')}")
+            time.sleep(2)
+            resp = transport.current().send(group_key, reply, at_user=at, reply_to=reply_to)
+        if resp.get("status") == "failed":
+            log(f"发送失败（已重试）：{resp.get('error')}")
+        else:
+            global _handled
+            _handled += 1
+            onebot.set_health(handled=_handled)
+    except Exception:  # noqa: BLE001
+        log("处理异常：\n" + traceback.format_exc())
+    finally:
+        lock.release()
+
+
+def on_event(raw_event: dict[str, Any]) -> None:
+    try:
+        ev = transport.current().parse(raw_event)
+        if ev is None:
+            return
+        text, at_me, images = ev.text, ev.at_me, ev.images
+        if not at_me and text:
+            text, mentioned = _strip_text_mention(text)
+            at_me = at_me or mentioned
+        if config.DEBUG_EVENTS:
+            segs = raw_event.get("message")
+            types = [s.get("type") for s in segs if isinstance(s, dict)] if isinstance(segs, list) else "raw"
+            log(f"[debug] platform={ev.platform} t={raw_event.get('t')} "
+                f"self_id={raw_event.get('self_id')} at_me={at_me} len={len(text)} "
+                f"text={text[:20]!r} segs={types} "
+                f"raw={str(raw_event.get('raw_message') or '')[:40]!r}")
+        if not text and not images:
+            return
+
+        group_id = ev.group_id
+        # 身份接线：有 QQ 号直接用；没有（openid）走 identities 代理键
+        user_id = identity.uid_for(ev)
+        nick = ev.nick
+        caps = identity.caps()
+        at_target = int(ev.external_id) if (caps.qq_numbers and config.REPLY_WITH_AT) else None
+        if not group_id or (caps.qq_numbers and user_id == int(_BOT.get("uin") or 0)):
+            return
+
+        # 关系状态：所有群消息都算一次互动（无论是否触发）
+        try:
+            if text:
+                socialmod.touch(group_id, user_id, text)
+                _remember_recent(group_id, nick, text)
+        except Exception:  # noqa: BLE001
+            log("社交状态更新异常：\n" + traceback.format_exc())
+
+        # 别名采集：顺手记下"这个人现在叫什么"（名字没变不写库）
+        try:
+            store.ensure_member(group_id, user_id, ev.nick)
+            roster.warm_async(group_id)
+        except Exception as exc:  # noqa: BLE001
+            log(f"别名采集异常：{type(exc).__name__}")
+
+        # 梗采集：只在出现"引号词/被解释的词"时写库
+        try:
+            if text:
+                store.lexicon_store.observe(group_id, text, user_id)
+        except Exception as exc:  # noqa: BLE001
+            log(f"梗采集异常：{type(exc).__name__}")
+
+        # 称呼统计：群里怎么叫他，决定默认称呼（只记词频，不存原文）
+        try:
+            if text:
+                store.observe_names(group_id, text)
+        except Exception as exc:  # noqa: BLE001
+            log(f"称呼统计异常：{type(exc).__name__}")
+
+        if text.startswith(config.TRIGGER_PREFIX):
+            text = text[len(config.TRIGGER_PREFIX):].strip()
+            prefixed = True
+        else:
+            prefixed = False
+
+        if not (at_me or prefixed):
+            # 没被叫到：只考虑主动发言
+            _maybe_proactive(group_id, text, nick)
+            return
+        if not text and not images:
+            return
+
+        now = time.time()
+        last = _cooldown.get((group_id, user_id), 0.0)
+        if now - last < config.USER_COOLDOWN_SEC:
+            return
+        _cooldown[(group_id, user_id)] = now
+
+        with _state_guard:
+            _pending.setdefault(group_id, []).append((ev.group_key, user_id, nick, text, images, at_target, ev.reply_to))
+            if group_id in _timers:
+                _timers[group_id].cancel()
+            timer = threading.Timer(config.MERGE_WINDOW_SEC, _flush, args=(group_id,))
+            timer.daemon = True
+            _timers[group_id] = timer
+            timer.start()
+    except Exception:  # noqa: BLE001
+        log("事件解析异常：\n" + traceback.format_exc())
+
+
+# ---------- 最近消息环形缓冲（给主动发言用） ----------
+
+_recent: dict[int, deque] = {}
+_recent_guard = threading.Lock()
+_proactive_busy: set[int] = set()
+
+
+def _remember_recent(group_id: int, nick: str, text: str) -> None:
+    with _recent_guard:
+        buf = _recent.get(group_id)
+        if buf is None:
+            buf = deque(maxlen=20)
+            _recent[group_id] = buf
+        buf.append((nick, text[:300]))
+
+
+def _maybe_proactive(group_id: int, text: str, nick: str) -> None:
+    if not config.PROACTIVE_ENABLED or not text:
+        return
+    with _recent_guard:
+        if group_id in _proactive_busy or group_id in _timers or _pending.get(group_id):
+            return
+    try:
+        reason = proactive.consider(group_id, text, nick)
+    except Exception:  # noqa: BLE001
+        log("主动发言判定异常：\n" + traceback.format_exc())
+        return
+    if not reason:
+        return
+    with _recent_guard:
+        if group_id in _proactive_busy:
+            return
+        _proactive_busy.add(group_id)
+    log(f"主动发言候选：group={group_id} reason={reason}")
+    timer = threading.Timer(config.PROACTIVE_DELAY_SEC, _proactive_turn, args=(group_id, reason))
+    timer.daemon = True
+    timer.start()
+
+
+def _proactive_turn(group_id: int, reason: str) -> None:
+    try:
+        with _recent_guard:
+            lines = list(_recent.get(group_id, []))[-8:]
+        if not lines:
+            proactive.mark(group_id, reason, False)
+            return
+        reply = agent.run_proactive(group_id, reason, lines)
+        if not reply:
+            proactive.mark(group_id, reason, False)
+            log(f"主动发言放弃：group={group_id} reason={reason}（模型判定没必要）")
+            return
+        resp = transport.current().send(group_id, reply)
+        ok = resp.get("status") != "failed"
+        proactive.mark(group_id, reason, ok)
+        if ok:
+            log(f"主动发言已发送：group={group_id} reason={reason} len={len(reply)}")
+        else:
+            log(f"主动发言发送失败：{resp.get('error')}")
+    except Exception:  # noqa: BLE001
+        log("主动发言异常：\n" + traceback.format_exc())
+    finally:
+        with _recent_guard:
+            _proactive_busy.discard(group_id)
+
+
+def _send_alert(text: str) -> None:
+    """可选的掉线通知：POST JSON {"text": ...} 到 ALERT_WEBHOOK_URL。"""
+    url = config.ALERT_WEBHOOK_URL
+    if not url:
+        return
+    try:
+        import json as _json
+        import urllib.request as _ur
+        req = _ur.Request(
+            url,
+            data=_json.dumps({"text": text}, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        _ur.urlopen(req, timeout=10).close()
+    except Exception as exc:  # noqa: BLE001
+        log(f"告警发送失败：{type(exc).__name__}: {exc}")
+
+
+_decay_day = {"date": ""}
+
+
+def _maybe_daily_decay() -> None:
+    """每天跑一次梗表衰减（30 天未出现降权）。"""
+    today = time.strftime("%Y-%m-%d")
+    if _decay_day["date"] == today:
+        return
+    _decay_day["date"] = today
+    try:
+        n = store.lexicon_store.decay_all()
+        if n:
+            log(f"梗表衰减：{n} 条")
+    except Exception as exc:  # noqa: BLE001
+        log(f"梗表衰减失败：{type(exc).__name__}")
+
+
+def _health_loop() -> None:
+    """每 30 秒探测一次 OneBot 是否在线；连续 2 次失败判离线，超过阈值发告警。
+
+    任何异常都不允许让线程退出——否则 /health 会永久停在旧状态。
+    """
+    fails = 0
+    down_since: float | None = None
+    alerted = False
+    while True:
+        try:
+            _maybe_daily_decay()
+            # 按当前传输层探测真实在线（OneBot 看 online 字段；官方看是否 READY）
+            probe = transport.current().probe()
+            now = time.time()
+            onebot.set_health(last_probe=int(now))
+            alive = bool(probe.get("ok"))
+            if alive:
+                fails = 0
+                if down_since is not None:
+                    mins = int((now - down_since) / 60)
+                    log(f"传输层已恢复（离线约 {mins} 分钟）")
+                    _send_alert(f"[qq-assistant] 传输层已恢复在线（离线约 {mins} 分钟）")
+                    down_since = None
+                    alerted = False
+                if probe.get("account") and transport.active_name() == "onebot":
+                    _BOT["uin"] = str(probe.get("account") or _BOT["uin"])
+                    _BOT["nick"] = str(probe.get("nickname") or _BOT["nick"])
+                onebot.set_health(onebot="ok", online=True,
+                                  account=probe.get("account"),
+                                  nickname=probe.get("nickname"))
+                onebot.set_health(transport=probe)
+            else:
+                fails += 1
+                if fails >= 2:
+                    onebot.set_health(onebot="down", online=False)
+                    if down_since is None:
+                        down_since = now
+                        log("传输层掉线，开始计时")
+                    waited = now - down_since
+                    if waited >= config.ALERT_AFTER_SEC and not alerted:
+                        alerted = True
+                        mins = int(waited / 60)
+                        log(f"传输层已离线 {mins} 分钟，发送告警")
+                        _send_alert(f"[qq-assistant] 传输层已离线约 {mins} 分钟，请检查接入状态")
+        except Exception:  # noqa: BLE001
+            log("健康检查异常：\n" + traceback.format_exc())
+        time.sleep(30)
+
+
+def main() -> None:
+    PID_FILE.write_text(str(__import__("os").getpid()), encoding="utf-8")
+    log("qq-assistant 启动")
+    log(f"模型={config.DEEPSEEK_MODEL}  上下文预算={config.CONTEXT_CHAR_BUDGET} 字符")
+    if not config.DEEPSEEK_API_KEY:
+        log("警告：DEEPSEEK_API_KEY 未配置，调用会失败（复制 .env.example 为 .env 后填写）")
+    if transport.active_name() == "onebot":
+        info = onebot.api_call("get_login_info")
+        status = onebot.api_call("get_status")
+        online = bool((status.get("data") or {}).get("online"))
+        if info.get("status") == "ok":
+            data = info.get("data") or {}
+            _BOT["uin"] = str(data.get("user_id") or "")
+            _BOT["nick"] = str(data.get("nickname") or "")
+            suffix = "" if online else "（账号离线，等待重连）"
+            log(f"OneBot 已连接：{data.get('nickname')}（{data.get('user_id')}）{suffix}")
+            log(f"文本 @ 兜底：@{(data.get('nickname') or '')} / @{data.get('user_id')}")
+        else:
+            log(f"OneBot 未连通（{info.get('error')}），检查 NapCat 的 HTTP 服务地址/端口")
+
+    # HTTP 服务始终启动（/health、/sync/* 都挂在这里）
+    onebot.start_server(on_event)
+    active = transport.active_name()
+    log(f"传输层：{active}")
+    if active != "onebot":
+        try:
+            transport.current().start(on_event)
+            log(f"已启动 {active} 连接线程")
+        except Exception as exc:  # noqa: BLE001
+            log(f"{active} 启动失败：{type(exc).__name__}: {exc}")
+
+    threading.Thread(target=_health_loop, daemon=True).start()
+    atexit.register(lambda: PID_FILE.unlink(missing_ok=True))
+    log(f"事件监听：http://{config.LISTEN_HOST}:{config.LISTEN_PORT}/onebot")
+    log(f"健康检查：http://{config.LISTEN_HOST}:{config.LISTEN_PORT}/health")
+    log(f"触发：@机器人 或 消息以 {config.TRIGGER_PREFIX} 开头")
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        log("退出")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,19 @@
+# 忽略敏感与本机文件
+.env
+.env.*
+persona_local.py
+data/
+*.log
+*.pid
+__pycache__/
+*.pyc
+.venv/
+venv/
+.idea/
+.vscode/
+.DS_Store
+backup_*.tgz
+qq-assistant-deploy.tgz
+.last-restart
+.watch-heartbeat
+logs/

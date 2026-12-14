@@ -1,0 +1,80 @@
+"""插槽与注入块自检：不联网，验证装箱、顺序、降级与行为等价。"""
+from __future__ import annotations
+
+import agent
+import blocks  # noqa: F401  注册默认块
+import config
+import persona
+import slots
+
+
+def _ctx(**kw):
+    base = dict(group_id=1, user_id=2, nick="张三", mode=persona.MODE_CASUAL,
+                group_profile="", group_facts=[], user_facts=[], social=None)
+    base.update(kw)
+    return slots.TurnContext(**base)
+
+
+def main() -> None:
+    print("== 1. 默认块的顺序 ==")
+    keys = [b.key for b in slots.blocks()]
+    print("  ", keys)
+    assert keys == ["rules", "canon", "group_profile", "core", "group_meta", "group_facts",
+                    "user_facts", "member_card", "lexicon", "social", "style"], "块顺序不对"
+
+    print("== 2. 空上下文只出必要块 ==")
+    text = slots.render_system(_ctx())
+    assert config.SYSTEM_RULES in text and persona.CANON in text
+    assert text.rstrip().endswith(persona.STYLE_CASUAL.strip()), "风格块必须最后"
+    print(f"  长度={len(text)}  以风格块结尾 OK")
+
+    print("== 3. 有事实/关系时按序拼接 ==")
+    text = slots.render_system(_ctx(
+        group_facts=["本群偏好简洁"],
+        user_facts=["他喜欢 Python"],
+        social={"turns": 3, "familiarity": 50, "vibe": 0.3},
+    ))
+    i_g = text.index("【群级长期事实】")
+    i_u = text.index("【关于当前提问者「张三」】")
+    i_s = text.index("【当场互动基调】")
+    i_style = text.index(persona.STYLE_CASUAL.strip()[:20])
+    assert i_g < i_u < i_s < i_style, "注入顺序错了"
+    print("  群事实 < 用户事实 < 关系 < 风格  OK")
+
+    print("== 4. 预算装箱：可选块被丢弃，必要块保留 ==")
+    full = slots.render_system(_ctx(group_facts=["x" * 300], user_facts=["y" * 300]))
+    tight = slots.render_system(_ctx(group_facts=["x" * 300], user_facts=["y" * 300]),
+                                total_budget=len(full) - 200)
+    print("  drops:", slots.drops())
+    assert slots.drops(), "预算不足时应丢弃可选块"
+    assert "【群级长期事实】" not in tight
+    assert config.SYSTEM_RULES in tight and persona.STYLE_CASUAL.strip() in tight
+    print("  必要块仍在，可选块被丢  OK")
+
+    print("== 5. 块渲染异常不影响其它块 ==")
+    slots.register(slots.Block("boom", order=40, budget=0, required=False,
+                               render=lambda c: (_ for _ in ()).throw(RuntimeError("x"))))
+    try:
+        text = slots.render_system(_ctx(group_facts=["ok"]))
+        assert "【群级长期事实】" in text and config.SYSTEM_RULES in text
+        print("  异常块被跳过，其余正常  OK")
+    finally:
+        slots.unregister("boom")
+
+    print("== 6. build_messages 行为等价（首尾与关键段）==")
+    msgs = agent.build_messages(999_996, 1, "张三", persona.MODE_TASK)
+    system = msgs[0]["content"]
+    assert system.startswith(config.SYSTEM_RULES.strip()[:30]), "system 应以规则开头"
+    assert system.rstrip().endswith(persona.STYLE_TASK.strip()), "system 应以模式块结尾"
+    assert "当前模式：认真" in system
+    print(f"  system 长度={len(system)}  OK")
+
+    print("== 7. INJECT_CHAR_BUDGET=0 时不丢块 ==")
+    assert config.INJECT_CHAR_BUDGET == 0, "默认应为不限制"
+    print("  OK")
+
+    print("\n自检通过。")
+
+
+if __name__ == "__main__":
+    main()

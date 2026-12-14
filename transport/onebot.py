@@ -1,0 +1,99 @@
+"""OneBot 11 传输层：把 OneBot 事件转成统一 Event。"""
+from __future__ import annotations
+
+from typing import Any
+
+import onebot
+from transport.base import Capabilities, Event
+
+
+class OneBotTransport:
+    name = "onebot"
+    capabilities = Capabilities(
+        full_messages=True,
+        member_list=True,
+        titles=True,
+        qq_numbers=True,
+        proactive=True,
+        passive_reply=False,
+        images=True,
+        max_text=1800,
+    )
+
+    def __init__(self, bot_uin: str = "", bot_nick: str = "") -> None:
+        self.bot_uin = str(bot_uin or "")
+        self.bot_nick = str(bot_nick or "")
+
+    # ---------- 入站 ----------
+    def parse(self, raw: dict[str, Any]) -> Event | None:
+        if not isinstance(raw, dict):
+            return None
+        if raw.get("post_type") != "message" or raw.get("message_type") != "group":
+            return None
+
+        self_id = str(raw.get("self_id") or "")
+        segs = raw.get("message")
+        text_parts: list[str] = []
+        images: list[str] = []
+        at_me = False
+
+        if isinstance(segs, list):
+            for seg in segs:
+                if not isinstance(seg, dict):
+                    continue
+                data = seg.get("data") or {}
+                kind = seg.get("type")
+                if kind == "text":
+                    text_parts.append(str(data.get("text", "")))
+                elif kind == "at" and str(data.get("qq")) == self_id:
+                    at_me = True
+                elif kind == "image":
+                    url = data.get("url") or data.get("file") or ""
+                    if isinstance(url, str) and url.startswith(("http://", "https://")):
+                        images.append(url)
+        else:
+            text_parts.append(str(raw.get("raw_message") or ""))
+            if f"[CQ:at,qq={self_id}]" in str(raw.get("raw_message") or ""):
+                at_me = True
+
+        sender = raw.get("sender") or {}
+        nick = str(sender.get("card") or sender.get("nickname") or raw.get("user_id") or "某人")
+        group_id = int(raw.get("group_id") or 0)
+        user_id = int(raw.get("user_id") or 0)
+
+        return Event(
+            platform=self.name,
+            group_key=str(group_id),
+            group_id=group_id,
+            external_id=str(user_id),
+            user_id=user_id,
+            nick=nick,
+            text="".join(text_parts).strip(),
+            at_me=at_me,
+            images=images,
+            reply_to=None,
+            raw=raw,
+        )
+
+    # ---------- 出站 ----------
+    def send(self, group_id: int | str, text: str, *, at_user: int | None = None,
+             reply_to: str | None = None) -> dict[str, Any]:
+        return onebot.send_group_msg(int(group_id), text, at_user=at_user)
+
+    # ---------- 生命周期 ----------
+    def start(self, callback) -> None:  # HTTP 服务由 main 统一启动
+        return None
+
+    # ---------- 健康 ----------
+    def probe(self) -> dict[str, Any]:
+        status = onebot.api_call("get_status")
+        online = bool((status.get("data") or {}).get("online"))
+        info = onebot.api_call("get_login_info")
+        data = info.get("data") or {}
+        ok = status.get("status") == "ok" and online and info.get("status") == "ok"
+        return {
+            "ok": ok,
+            "online": online,
+            "account": data.get("user_id"),
+            "nickname": data.get("nickname"),
+        }

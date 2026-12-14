@@ -1,0 +1,50 @@
+"""存储门面：按领域拆成子模块，对外仍暴露 store.<函数>。
+
+领域：messages 消息 / memory 事实与摘要 / cache 缓存 / metrics 用量
+      files 文件记录 / relations 关系状态 / members 成员别名
+"""
+from __future__ import annotations
+
+from store.db import _CONN, _LOCK, DATA_DIR
+from store.messages import add_message, recent_messages, messages_after, search_messages, stats
+from store.memory import (add_fact, list_facts, facts_for, get_summary, set_summary,
+                           facts_as_of, fact_timeline, forget, fact_stats,
+                           core_add, core_list, core_remove, core_stats,
+                           facts_related, fact_links_of, link_stats)
+from store.cache import cache_get, cache_put, cache_purge
+from store.metrics import (
+    log_search, count_searches, search_stats,
+    log_proactive, count_proactive, last_proactive_at,
+)
+from store.files import (
+    add_file, user_file_bytes, total_file_bytes,
+    remove_file_record, purge_file_records, file_stats,
+)
+from store.relations import get_social, save_social, social_stats
+from store import identities as identity_store
+from store import lexicon as lexicon_store
+from store.members import (
+    ensure_member, upsert_members, get_member, resolve_member, display_name, split_name,
+    call_name, observe_names, name_stats_top, note_name_use,
+    recent_speakers, set_in_group, normalize_name,
+)
+
+__all__ = [
+    "add_message", "recent_messages", "messages_after", "search_messages", "stats",
+    "add_fact", "list_facts", "facts_for", "get_summary", "set_summary",
+    "facts_as_of", "fact_timeline", "forget", "fact_stats",
+    "core_add", "core_list", "core_remove", "core_stats",
+    "facts_related", "fact_links_of", "link_stats",
+    "cache_get", "cache_put", "cache_purge",
+    "log_search", "count_searches", "search_stats",
+    "log_proactive", "count_proactive", "last_proactive_at",
+    "add_file", "user_file_bytes", "total_file_bytes",
+    "remove_file_record", "purge_file_records", "file_stats",
+    "get_social", "save_social", "social_stats",
+    "identity_store",
+    "ensure_member", "upsert_members", "get_member", "resolve_member", "display_name", "split_name",
+    "call_name", "observe_names", "name_stats_top", "note_name_use",
+    "lexicon_store",
+    "recent_speakers", "set_in_group", "normalize_name",
+    "_CONN", "_LOCK", "DATA_DIR",
+]
