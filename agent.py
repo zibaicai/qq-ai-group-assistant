@@ -155,6 +155,31 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
 
 # ---------- DeepSeek ----------
 
+def _finish_diag(data: dict[str, Any], msg: dict[str, Any]) -> str:
+    """空回复诊断用的一行摘要：只看长度和用量，不打印正文/思考内容。"""
+    choice = (data.get("choices") or [{}])[0] or {}
+    content = msg.get("content") or ""
+    reasoning = msg.get("reasoning_content") or msg.get("reasoning") or ""
+    usage = data.get("usage") or {}
+    detail = usage.get("completion_tokens_details") or {}
+    reasoning_tokens = None
+    if isinstance(detail, dict):
+        reasoning_tokens = detail.get("reasoning_tokens")
+    if reasoning_tokens is None:
+        reasoning_tokens = usage.get("reasoning_tokens")
+    parts = [
+        f"finish={choice.get('finish_reason')}",
+        f"content_len={len(content)}",
+        f"reasoning_len={len(reasoning)}",
+    ]
+    if reasoning_tokens is not None:
+        parts.append(f"reasoning_tokens={reasoning_tokens}")
+    for key in ("completion_tokens", "prompt_tokens"):
+        if key in usage:
+            parts.append(f"{key}={usage[key]}")
+    return " ".join(parts)
+
+
 def _post_chat(payload: dict[str, Any]) -> dict[str, Any]:
     if not config.DEEPSEEK_API_KEY:
         raise RuntimeError("未配置 DEEPSEEK_API_KEY（见 .env.example）")
@@ -219,8 +244,12 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
         msg = (data.get("choices") or [{}])[0].get("message") or {}
         calls = msg.get("tool_calls") or []
         if not calls:
-            reply = (msg.get("content") or "").strip() or "（没有生成内容）"
-            print(f"[persona] mode={mode} reply_len={len(reply)}", flush=True)
+            raw_content = (msg.get("content") or "").strip()
+            reply = raw_content or "（没有生成内容）"
+            if not raw_content:
+                print(f"[empty] mode={mode} {_finish_diag(data, msg)}", flush=True)
+            else:
+                print(f"[persona] mode={mode} reply_len={len(reply)} {_finish_diag(data, msg)}", flush=True)
             store.add_message(group_id, 0, "assistant", "assistant", reply)
             return reply
 
@@ -249,7 +278,11 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
             "messages": messages,
             "temperature": 0.3,
         })
-        reply = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "（超时）"
+        final_msg = (data.get("choices") or [{}])[0].get("message") or {}
+        final_raw = (final_msg.get("content") or "").strip()
+        if not final_raw:
+            print(f"[empty] final {_finish_diag(data, final_msg)}", flush=True)
+        reply = final_raw or "（超时）"
     except Exception as exc:  # noqa: BLE001
         reply = f"收尾阶段失败：{type(exc).__name__}: {exc}"
     reply = reply.strip()
@@ -290,8 +323,10 @@ def run_proactive(group_id: int, reason: str, recent: list[tuple[str, str]]) -> 
         })
     except Exception:  # noqa: BLE001
         return ""
-    out = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-    out = out.strip()
+    out_msg = (data.get("choices") or [{}])[0].get("message") or {}
+    out = (out_msg.get("content") or "").strip()
+    if not out:
+        print(f"[empty] proactive {_finish_diag(data, out_msg)}", flush=True)
     if not out or "PASS" in out.upper():
         return ""
     return out[:600]
