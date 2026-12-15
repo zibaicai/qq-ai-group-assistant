@@ -32,6 +32,7 @@ function Rotate-Log {
     }
 }
 
+$watchStart = Get-Date
 Write-Log "守护进程启动 pid=$PID"
 
 while ($true) {
@@ -43,6 +44,11 @@ while ($true) {
         $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
         if (((Get-Date) - $boot).TotalMinutes -lt 6) {
             Start-Sleep -Seconds 120
+            continue
+        }
+        # 登录保护：守护启动后前 3 分钟不检查，等 start_all 把协议端拉起来
+        if (((Get-Date) - $watchStart).TotalMinutes -lt 3) {
+            Start-Sleep -Seconds 60
             continue
         }
 
