@@ -20,6 +20,7 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 import agent
+import alerts
 import config
 import handoff
 import health
@@ -317,22 +318,13 @@ def _proactive_turn(group_id: int, reason: str) -> None:
 
 
 def _send_alert(text: str) -> None:
-    """可选的掉线通知：POST JSON {"text": ...} 到 ALERT_WEBHOOK_URL。"""
+    """掉线通知：POST 到 ALERT_WEBHOOK_URL（自动适配企业微信/钉钉/飞书格式）。"""
     url = config.ALERT_WEBHOOK_URL
     if not url:
         return
-    try:
-        import json as _json
-        import urllib.request as _ur
-        req = _ur.Request(
-            url,
-            data=_json.dumps({"text": text}, ensure_ascii=False).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        _ur.urlopen(req, timeout=10).close()
-    except Exception as exc:  # noqa: BLE001
-        log(f"告警发送失败：{type(exc).__name__}: {exc}")
+    ok, detail = alerts.send(url, text)
+    if not ok:
+        log(f"告警发送失败：{detail}")
 
 
 _decay_day = {"date": ""}
