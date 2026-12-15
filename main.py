@@ -36,6 +36,7 @@ import social as socialmod
 import store
 import sync
 import transport
+import vision
 from tooling import app as toolapp
 from transport.onebot import OneBotTransport
 
@@ -191,6 +192,12 @@ def on_event(raw_event: dict[str, Any]) -> None:
                 text or (f"[图片×{len(images)}]" if images else ""),
                 kind=("image" if images else "text"),
             )
+            if log_id and images:
+                for _url in images[:6]:
+                    store.image_index_store.add(
+                        group_id, log_id, user_id, nick, _url,
+                        kind="image",
+                    )
         except Exception as exc:  # noqa: BLE001
             log(f"群聊日志写入异常：{type(exc).__name__}")
 
@@ -268,6 +275,15 @@ def on_event(raw_event: dict[str, Any]) -> None:
         if now - last < config.USER_COOLDOWN_SEC:
             return
         _cooldown[(group_id, user_id)] = now
+
+        # 90 秒内同一人发过唯一单图、随后明确问图 → 自动带图
+        if not images:
+            try:
+                url = vision.auto_attach(group_id, user_id, text, now=now)
+                if url:
+                    images = [url]
+            except Exception as exc:  # noqa: BLE001
+                log(f"自动带图异常：{type(exc).__name__}")
 
         with _state_guard:
             _pending.setdefault(group_id, []).append((ev.group_key, user_id, nick, text, images, at_target, ev.reply_to))
@@ -390,6 +406,15 @@ def _maybe_daily_decay() -> None:
             log(f"群聊日志清理：{n} 条")
     except Exception as exc:  # noqa: BLE001
         log(f"群聊日志清理失败：{type(exc).__name__}")
+    try:
+        n = store.image_index_store.cleanup_expired()
+        if n:
+            log(f"图片caption过期清理：{n} 条")
+        m = store.image_index_store.cleanup_orphans_all()
+        if m:
+            log(f"图片索引孤儿清理：{m} 条")
+    except Exception as exc:  # noqa: BLE001
+        log(f"图片索引清理失败：{type(exc).__name__}")
 
 
 def _health_loop() -> None:
@@ -404,6 +429,7 @@ def _health_loop() -> None:
         try:
             _maybe_daily_decay()
             diary.maybe_write_async()
+            vision.maybe_evict_async()
             # 按当前传输层探测真实在线（OneBot 看 online 字段；官方看是否 READY）
             probe = transport.current().probe()
             now = time.time()

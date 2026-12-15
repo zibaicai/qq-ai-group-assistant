@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import time
+
 import config
 import features
 import persona
@@ -227,6 +229,23 @@ def _diary(ctx: slots.TurnContext) -> str | None:
     return "【最近日记】（只用于自己回想，不要念给别人）\n" + "\n".join(lines)
 
 
+def _recent_images(ctx: slots.TurnContext) -> str | None:
+    """最近图片索引（只列元数据；要看用 view_image）。"""
+    try:
+        rows = store.image_index_store.recent(ctx.group_id, 5)
+    except Exception:  # noqa: BLE001
+        rows = []
+    if not rows:
+        return None
+    lines = []
+    for r in rows:
+        when = time.strftime("%m-%d %H:%M", time.localtime(r["created"]))
+        nick = r.get("nick") or "某人"
+        cap = r.get("caption") or ""
+        lines.append(f"- #{r['id']} {when} {nick}：{cap[:60] if cap else '图片（未看过）'}")
+    return "【最近的图片】（想看某张就调用 view_image，参数 image_id）\n" + "\n".join(lines)
+
+
 def _reflection(ctx: slots.TurnContext) -> str | None:
     return (
         "【怎么想事】\n"
@@ -257,6 +276,7 @@ def register_defaults() -> None:
     slots.register(slots.Block("group_meta", order=20, budget=0, required=False, render=_group_meta))
     slots.register(slots.Block("owner", order=22, budget=0, required=False, render=_owner))
     slots.register(slots.Block("diary", order=25, budget=0, required=False, render=_diary))
+    slots.register(slots.Block("recent_images", order=27, budget=0, required=False, render=_recent_images))
     slots.register(slots.Block("group_facts", order=30, budget=0, required=False, render=_group_facts))
     slots.register(slots.Block("user_facts", order=35, budget=0, required=False, render=_user_facts))
     if on("member_card"):

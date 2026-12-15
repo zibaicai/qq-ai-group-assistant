@@ -20,7 +20,7 @@ def main() -> None:
     keys = [b.key for b in slots.blocks()]
     print("  ", keys)
     assert keys == ["rules", "canon", "group_profile", "core", "milestones", "lessons",
-                    "group_meta", "owner", "diary", "group_facts", "user_facts", "member_card",
+                    "group_meta", "owner", "diary", "recent_images", "group_facts", "user_facts", "member_card",
                     "lexicon", "social", "reflection", "address_rules", "style"], "块顺序不对"
 
     print("== 2. 空上下文只出必要块 ==")

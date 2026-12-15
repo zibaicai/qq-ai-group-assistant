@@ -61,7 +61,15 @@ TRANSPORT = env("TRANSPORT", "onebot").strip().lower()
 BOT_VARIANT = env("BOT_VARIANT", TRANSPORT).strip().lower()
 
 # 机器人的名字（逗号分隔），用于"第一次被叫名字"等识别
-BOT_NICKS = env("BOT_NICKS", "小蓝鱼,小肥鱼,deepseek")
+BOT_NICKS = env("BOT_NICKS", "小蓝鱼,小肥鱼" if TRANSPORT == "onebot" else "deepseek")
+
+# ---- 图片记忆 ----
+IMAGE_CACHE_MB = env_int("IMAGE_CACHE_MB", 64)          # 图片内存缓存总预算
+IMAGE_CACHE_TTL = env_int("IMAGE_CACHE_TTL", 1800)      # 图片内存缓存保留秒数
+IMAGE_VIEW_PER_MIN = env_int("IMAGE_VIEW_PER_MIN", 6)   # 每群每分钟看图次数
+IMAGE_FOLLOWUP_SEC = env_int("IMAGE_FOLLOWUP_SEC", 90)  # 同一人发图后自动带图的窗口
+IMAGE_EVICT_MEM_PCT = env_int("IMAGE_EVICT_MEM_PCT", 85)
+IMAGE_EVICT_DISK_PCT = env_int("IMAGE_EVICT_DISK_PCT", 85)
 
 # ---- QQ 官方机器人（只在 TRANSPORT=qqofficial 时需要）----
 QQOFFICIAL_APPID = env("QQOFFICIAL_APPID", "").strip()

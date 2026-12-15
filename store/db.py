@@ -273,6 +273,22 @@ CREATE TABLE IF NOT EXISTS lessons (
     created       REAL    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_lessons_group ON lessons(group_id, pinned, id);
+
+CREATE TABLE IF NOT EXISTS image_index (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id   INTEGER NOT NULL,
+    msg_id     INTEGER NOT NULL DEFAULT 0,
+    user_id    INTEGER NOT NULL DEFAULT 0,
+    nick       TEXT    NOT NULL DEFAULT '',
+    url        TEXT    NOT NULL DEFAULT '',
+    kind       TEXT    NOT NULL DEFAULT 'image',
+    created    REAL    NOT NULL,
+    caption    TEXT    NOT NULL DEFAULT '',
+    caption_at REAL,
+    viewed_at  REAL
+);
+CREATE INDEX IF NOT EXISTS idx_img_group ON image_index(group_id, id);
+CREATE INDEX IF NOT EXISTS idx_img_msg ON image_index(msg_id);
 """
 
 with _CONN:
