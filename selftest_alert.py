@@ -27,6 +27,42 @@ def main() -> None:
     assert not ok
     print("  ", detail)
 
+    print("== 5. 邮箱：配置不全 ==")
+    ok, detail = alerts.send_email("", "s", "t", "smtp.qq.com", 465, "u", "p")
+    assert not ok
+    print("  ", detail)
+
+    print("== 6. 邮箱：SMTP 发送（替身）==")
+    calls = {}
+
+    class _FakeSMTP:
+        def __init__(self, host, port, timeout=10):
+            calls["host"] = host
+            calls["port"] = port
+            calls["login"] = None
+
+        def login(self, user, password):
+            calls["login"] = (user, password)
+
+        def send_message(self, msg):
+            calls["subject"] = msg["Subject"]
+            calls["to"] = msg["To"]
+
+        def quit(self):
+            calls["quit"] = True
+
+    orig_ssl = alerts.smtplib.SMTP_SSL
+    alerts.smtplib.SMTP_SSL = _FakeSMTP
+    try:
+        ok, detail = alerts.send_email("a@b.com", "subj", "body", "smtp.qq.com", 465, "u@qq.com", "pw")
+        assert ok, detail
+        assert calls["host"] == "smtp.qq.com" and calls["port"] == 465
+        assert calls["login"] == ("u@qq.com", "pw")
+        assert calls["subject"] == "subj" and calls["to"] == "a@b.com"
+    finally:
+        alerts.smtplib.SMTP_SSL = orig_ssl
+    print("  ok")
+
     print("\n自检通过。")
 
 

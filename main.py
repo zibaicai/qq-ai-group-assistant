@@ -318,13 +318,22 @@ def _proactive_turn(group_id: int, reason: str) -> None:
 
 
 def _send_alert(text: str) -> None:
-    """掉线通知：POST 到 ALERT_WEBHOOK_URL（自动适配企业微信/钉钉/飞书格式）。"""
+    """掉线通知：webhook 优先，没配则走邮箱。"""
     url = config.ALERT_WEBHOOK_URL
-    if not url:
+    if url:
+        ok, detail = alerts.send(url, text)
+        if not ok:
+            log(f"告警发送失败：{detail}")
         return
-    ok, detail = alerts.send(url, text)
-    if not ok:
-        log(f"告警发送失败：{detail}")
+    if config.ALERT_EMAIL_TO and config.ALERT_SMTP_USER and config.ALERT_SMTP_PASS:
+        ok, detail = alerts.send_email(
+            config.ALERT_EMAIL_TO, "qq-assistant 掉线告警", text,
+            config.ALERT_SMTP_HOST, config.ALERT_SMTP_PORT,
+            config.ALERT_SMTP_USER, config.ALERT_SMTP_PASS,
+            config.ALERT_SMTP_SSL,
+        )
+        if not ok:
+            log(f"告警邮件发送失败：{detail}")
 
 
 _decay_day = {"date": ""}

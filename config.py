@@ -135,6 +135,14 @@ PROACTIVE_HELP_WORDS = tuple(
 ALERT_WEBHOOK_URL = env("ALERT_WEBHOOK_URL")
 ALERT_AFTER_SEC = env_int("ALERT_AFTER_SEC", 180)   # 掉线超过该秒数才告警
 
+# 邮箱告警（未配置 webhook 时使用）
+ALERT_EMAIL_TO = env("ALERT_EMAIL_TO", "").strip()
+ALERT_SMTP_HOST = env("ALERT_SMTP_HOST", "smtp.qq.com").strip()
+ALERT_SMTP_PORT = env_int("ALERT_SMTP_PORT", 465)
+ALERT_SMTP_USER = env("ALERT_SMTP_USER", "").strip()
+ALERT_SMTP_PASS = env("ALERT_SMTP_PASS", "").strip()
+ALERT_SMTP_SSL = env("ALERT_SMTP_SSL", "1").strip() not in ("0", "false", "no")
+
 # ---- 调试 ----
 # 打开后会把收到的群消息结构（self_id + 段类型）写进日志，用于排查 @ 不触发
 DEBUG_EVENTS = env("DEBUG_EVENTS", "0") == "1"

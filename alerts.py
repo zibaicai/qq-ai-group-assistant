@@ -7,7 +7,39 @@
 from __future__ import annotations
 
 import json
+import smtplib
 import urllib.request
+from email.message import EmailMessage
+
+
+def send_email(to: str, subject: str, text: str, host: str, port: int,
+               user: str, password: str, use_ssl: bool = True,
+               timeout: float = 10) -> tuple[bool, str]:
+    """通过 SMTP 发送告警邮件；失败不抛异常。"""
+    if not (to and host and user and password):
+        return False, "邮箱配置不完整"
+    try:
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = user
+        msg["To"] = to
+        msg.set_content(text)
+        if use_ssl:
+            server = smtplib.SMTP_SSL(host, int(port), timeout=timeout)
+        else:
+            server = smtplib.SMTP(host, int(port), timeout=timeout)
+            server.starttls()
+        try:
+            server.login(user, password)
+            server.send_message(msg)
+        finally:
+            try:
+                server.quit()
+            except Exception:  # noqa: BLE001
+                pass
+        return True, "ok"
+    except Exception as exc:  # noqa: BLE001
+        return False, f"{type(exc).__name__}: {exc}"
 
 
 def payload_for(url: str, text: str) -> dict:
