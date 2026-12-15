@@ -122,6 +122,19 @@ class QQOfficialTransport:
         self._thread = threading.Thread(target=self._run, name="qqofficial", daemon=True)
         self._thread.start()
 
+
+
+    def ensure_alive(self) -> bool:
+        """连接线程意外退出时重新拉起（健康检查调用）。"""
+        if self._thread is not None and self._thread.is_alive():
+            return True
+        if self._stop.is_set():
+            self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="qqofficial", daemon=True)
+        self._thread.start()
+        print("[qqofficial] 连接线程已重启", flush=True)
+        return True
+
     def stop(self) -> None:
         self._stop.set()
         if self._ws:
@@ -184,10 +197,12 @@ class QQOfficialTransport:
             elif op == 1:
                 self._send_hb(ws)
             elif op == 7:
-                self.stop()
-                return
+                print("[qqofficial] 服务器要求重连 (op7)", flush=True)
+                raise ConnectionError("网关要求重连")
             elif op == 9:
                 self._ready = False
+                print("[qqofficial] 会话无效 (op9)，重新鉴权", flush=True)
+                raise ConnectionError("会话无效")
             elif op == 0:
                 self._dispatch(payload)
 
@@ -200,6 +215,11 @@ class QQOfficialTransport:
                 try:
                     self._send_hb(ws)
                 except Exception:  # noqa: BLE001
+                    # 心跳发不出去说明连接已死：主动关掉，让读循环重连
+                    try:
+                        ws.close()
+                    except Exception:  # noqa: BLE001
+                        pass
                     return
 
         self._hb_thread = threading.Thread(target=beat, name="qqofficial-hb", daemon=True)

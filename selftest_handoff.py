@@ -38,7 +38,11 @@ def _ev(group="G1", mention=None, author=None, reply_to="MSG1", nick="菠萝"):
 def main() -> None:
     old_delay = config.HANDOFF_DELAY_SEC
     old_cool = config.HANDOFF_COOLDOWN_SEC
-    config.HANDOFF_DELAY_SEC = 0.15
+    config.HANDOFF_DELAY_SEC = 0.4
+    import pathlib, tempfile
+    _orig_file = handoff._SIBLING_FILE
+    handoff._SIBLING_FILE = pathlib.Path(tempfile.gettempdir()) / "qqhandoff_test_siblings.json"
+    handoff._sibling_ids.clear()
     config.HANDOFF_COOLDOWN_SEC = 10.0
     fake = FakeTransport()
     old_active = transport.active_name
@@ -49,7 +53,7 @@ def main() -> None:
         print("== 1. 没人回应 → 发出兜底提示 ==")
         handoff.reset()
         handoff.observe(_ev(mention="小蓝鱼"))
-        time.sleep(0.35)
+        time.sleep(0.75)
         assert fake.sent, "应发送兜底"
         group, text, kw = fake.sent[-1]
         assert group == "G1" and "小蓝鱼" in text and kw.get("reply_to") == "MSG1", (group, text, kw)
@@ -59,9 +63,9 @@ def main() -> None:
         handoff.reset()
         fake.sent.clear()
         handoff.observe(_ev(mention="小蓝鱼"))
-        time.sleep(0.05)
+        time.sleep(0.1)
         handoff.observe(_ev(author={"member_openid": "SIBLING1", "member_nickname": "小蓝鱼"}))
-        time.sleep(0.3)
+        time.sleep(0.75)
         assert not fake.sent, fake.sent
         print("  已取消")
 
@@ -72,7 +76,7 @@ def main() -> None:
         ev.raw["d"]["mentions"].append({"member_openid": "BOT", "username": "deepseek",
                                         "bot": True, "is_you": True})
         handoff.observe(ev)
-        time.sleep(0.3)
+        time.sleep(0.75)
         assert not fake.sent
         print("  OK")
 
@@ -80,7 +84,7 @@ def main() -> None:
         handoff.reset()
         fake.sent.clear()
         handoff.observe(_ev(mention=None))
-        time.sleep(0.25)
+        time.sleep(0.7)
         assert not fake.sent
         print("  OK")
 
@@ -88,10 +92,10 @@ def main() -> None:
         handoff.reset()
         fake.sent.clear()
         handoff.observe(_ev(mention="小蓝鱼"))
-        time.sleep(0.25)
+        time.sleep(0.7)
         n1 = len(fake.sent)
         handoff.observe(_ev(mention="小蓝鱼", reply_to="MSG2"))
-        time.sleep(0.25)
+        time.sleep(0.7)
         assert len(fake.sent) == n1
         print("  冷却中，未重复发送")
 
@@ -99,7 +103,7 @@ def main() -> None:
         handoff.reset()
         fake.sent.clear()
         handoff.observe(_ev(mention="小蓝鱼", author={"member_openid": "B2", "username": "别的bot", "bot": True}))
-        time.sleep(0.25)
+        time.sleep(0.7)
         assert not fake.sent
         print("  OK")
     finally:
@@ -108,6 +112,11 @@ def main() -> None:
         transport.active_name = old_active  # type: ignore[assignment]
         transport.current = old_current  # type: ignore[assignment]
         handoff.reset()
+        handoff._SIBLING_FILE = _orig_file
+        try:
+            handoff._SIBLING_FILE.unlink()
+        except Exception:
+            pass
     print("\n自检通过。")
 
 

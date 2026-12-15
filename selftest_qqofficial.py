@@ -127,6 +127,40 @@ def main() -> None:
     transport.use("onebot") if "onebot" in transport.registered() else None
     print("  OK")
 
+    print("== 11. op7 要求重连 → 抛异常（不停止线程）==")
+    import json as _json
+
+    class _FakeWS:
+        def __init__(self, msgs):
+            self.msgs = list(msgs)
+            self.sent = []
+
+        def recv(self):
+            return self.msgs.pop(0) if self.msgs else None
+
+        def send(self, s):
+            self.sent.append(s)
+
+        def close(self):
+            pass
+
+    try:
+        TP._loop(_FakeWS([_json.dumps({"op": 7})]))
+        raise AssertionError("应抛 ConnectionError")
+    except ConnectionError:
+        print("  会重连")
+
+    print("== 12. op9 会话无效 → 抛异常 ==")
+    try:
+        TP._loop(_FakeWS([_json.dumps({"op": 9})]))
+        raise AssertionError("应抛 ConnectionError")
+    except ConnectionError:
+        print("  会重连")
+
+    print("== 13. ensure_alive 存在 ==")
+    assert callable(getattr(TP, "ensure_alive", None))
+    print("  OK")
+
     print("\n自检通过。")
 
 

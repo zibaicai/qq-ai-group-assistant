@@ -387,6 +387,12 @@ def _health_loop() -> None:
                 fails += 1
                 if fails >= 2:
                     onebot.set_health(onebot="down", online=False)
+                    try:
+                        ensure = getattr(transport.current(), "ensure_alive", None)
+                        if ensure is not None:
+                            ensure()
+                    except Exception:  # noqa: BLE001
+                        pass
                     if down_since is None:
                         down_since = now
                         log("传输层掉线，开始计时")
