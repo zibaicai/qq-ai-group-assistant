@@ -1,0 +1,120 @@
+"""全量群聊日志：记录群里每条消息（含机器人回复），分层保留。
+
+保留规则：最近 KEEP 条 ∪ 最近 DAYS 天。
+清理时删除更早的行；会话上下文仍用 messages 表。
+"""
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from store.db import _CONN, _LOCK
+
+KEEP = 1000
+DAYS = 7
+
+
+def add(group_id: int, user_id: int, nick: str, role: str, content: str,
+        kind: str = "text", now: float | None = None) -> int:
+    content = (content or "").strip()
+    if not content:
+        return 0
+    stamp = time.time() if now is None else now
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "INSERT INTO group_log(group_id,user_id,nick,role,content,kind,created)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (int(group_id), int(user_id), nick or "", role, content, kind, stamp),
+        )
+        return int(cur.lastrowid)
+
+
+def day_range(date_str: str) -> tuple[float, float]:
+    start = time.mktime(time.strptime(date_str, "%Y-%m-%d"))
+    return start, start + 86400
+
+
+def day_messages(group_id: int, date_str: str, limit: int = 500) -> list[dict[str, Any]]:
+    start, end = day_range(date_str)
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT id, user_id, nick, role, content, kind, created FROM group_log"
+            " WHERE group_id=? AND created>=? AND created<? ORDER BY id ASC LIMIT ?",
+            (group_id, start, end, max(1, limit)),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def groups_on_date(date_str: str) -> list[int]:
+    start, end = day_range(date_str)
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT DISTINCT group_id FROM group_log WHERE created>=? AND created<?",
+            (start, end),
+        ).fetchall()
+    return [int(r["group_id"]) for r in rows]
+
+
+def cleanup(group_id: int, keep: int = KEEP, days: int = DAYS,
+            now: float | None = None) -> int:
+    stamp = time.time() if now is None else now
+    with _LOCK, _CONN:
+        rows = _CONN.execute(
+            "SELECT id FROM group_log WHERE group_id=? ORDER BY id DESC LIMIT ?",
+            (group_id, max(1, keep)),
+        ).fetchall()
+        keep_ids = [int(r["id"]) for r in rows]
+        marks = ",".join("?" for _ in keep_ids) or "0"
+        cur = _CONN.execute(
+            "DELETE FROM group_log WHERE group_id=?"
+            f" AND created < ? AND id NOT IN ({marks})",
+            [group_id, stamp - days * 86400] + keep_ids,
+        )
+        return cur.rowcount
+
+
+def cleanup_all(now: float | None = None) -> int:
+    with _LOCK:
+        rows = _CONN.execute("SELECT DISTINCT group_id FROM group_log").fetchall()
+    total = 0
+    for r in rows:
+        total += cleanup(int(r["group_id"]), now=now)
+    return total
+
+
+def search(group_id: int, keyword: str, limit: int = 5) -> list[dict[str, Any]]:
+    kw = (keyword or "").strip()
+    if not kw:
+        return []
+    if len(kw) >= 3:
+        try:
+            from store import db as _db
+            if getattr(_db, "_GROUP_FTS_READY", False):
+                phrase = '"' + kw.replace('"', '""') + '"'
+                with _LOCK:
+                    rows = _CONN.execute(
+                        "SELECT m.id, m.nick, m.role, m.content, m.created"
+                        " FROM group_log_fts f JOIN group_log m ON m.id = f.rowid"
+                        " WHERE group_log_fts MATCH ? AND m.group_id=?"
+                        " ORDER BY bm25(group_log_fts) LIMIT ?",
+                        (phrase, group_id, limit),
+                    ).fetchall()
+                if rows:
+                    return [dict(r) for r in rows]
+        except Exception as exc:  # noqa: BLE001
+            print(f"[group_log] fts failed: {type(exc).__name__}", flush=True)
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT id, nick, role, content, created FROM group_log"
+            " WHERE group_id=? AND content LIKE ? ORDER BY id DESC LIMIT ?",
+            (group_id, f"%{kw}%", limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def stats(group_id: int) -> dict[str, int]:
+    with _LOCK:
+        c = _CONN.execute(
+            "SELECT COUNT(*) c FROM group_log WHERE group_id=?", (group_id,)
+        ).fetchone()["c"]
+    return {"group_log": int(c)}

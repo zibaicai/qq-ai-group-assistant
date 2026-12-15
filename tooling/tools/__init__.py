@@ -13,6 +13,7 @@ SPECS: list[ToolSpec] = [
     memory.recall_memory,
     memory.set_address,
     memory.set_bot_alias,
+    memory.record_correction,
     group.group_info,
     group.member_info,
     files.write_note,

@@ -205,6 +205,74 @@ CREATE TABLE IF NOT EXISTS core_memory (
     updated  REAL    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_core_group ON core_memory(group_id, id);
+
+CREATE TABLE IF NOT EXISTS group_log (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL DEFAULT 0,
+    nick     TEXT    NOT NULL DEFAULT '',
+    role     TEXT    NOT NULL DEFAULT 'user',
+    content  TEXT    NOT NULL,
+    kind     TEXT    NOT NULL DEFAULT 'text',
+    created  REAL    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_glog_group ON group_log(group_id, id);
+CREATE INDEX IF NOT EXISTS idx_glog_time ON group_log(group_id, created);
+
+CREATE TABLE IF NOT EXISTS diaries (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id    INTEGER NOT NULL,
+    date        TEXT    NOT NULL,
+    text        TEXT    NOT NULL,
+    source_from INTEGER NOT NULL DEFAULT 0,
+    source_to   INTEGER NOT NULL DEFAULT 0,
+    importance  REAL    NOT NULL DEFAULT 0.5,
+    late        INTEGER NOT NULL DEFAULT 0,
+    created     REAL    NOT NULL,
+    UNIQUE(group_id, date)
+);
+CREATE INDEX IF NOT EXISTS idx_diaries_group ON diaries(group_id, date);
+
+CREATE TABLE IF NOT EXISTS milestones (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id    INTEGER NOT NULL,
+    kind        TEXT    NOT NULL,
+    text        TEXT    NOT NULL,
+    occurred_at REAL    NOT NULL,
+    source_ids  TEXT    NOT NULL DEFAULT '[]',
+    importance  REAL    NOT NULL DEFAULT 0.6,
+    created     REAL    NOT NULL,
+    UNIQUE(group_id, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_milestones_group ON milestones(group_id, occurred_at);
+
+CREATE TABLE IF NOT EXISTS corrections (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id     INTEGER NOT NULL,
+    before       TEXT    NOT NULL DEFAULT '',
+    after        TEXT    NOT NULL DEFAULT '',
+    reason       TEXT    NOT NULL DEFAULT '',
+    lesson       TEXT    NOT NULL DEFAULT '',
+    corrected_by INTEGER NOT NULL DEFAULT 0,
+    source_ids   TEXT    NOT NULL DEFAULT '[]',
+    status       TEXT    NOT NULL DEFAULT 'pending',
+    created      REAL    NOT NULL,
+    decided_at   REAL,
+    decided_by   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_corrections_group ON corrections(group_id, status);
+
+CREATE TABLE IF NOT EXISTS lessons (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id      INTEGER NOT NULL,
+    text          TEXT    NOT NULL,
+    topic         TEXT    NOT NULL DEFAULT '',
+    importance    REAL    NOT NULL DEFAULT 0.9,
+    pinned        INTEGER NOT NULL DEFAULT 0,
+    correction_id INTEGER,
+    created       REAL    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lessons_group ON lessons(group_id, pinned, id);
 """
 
 with _CONN:
@@ -280,3 +348,23 @@ try:
     _FTS_READY = True
 except Exception as _exc:  # noqa: BLE001
     print(f"[fts] unavailable: {type(_exc).__name__}", flush=True)
+
+# 全量群聊日志 FTS（trigram）
+_GROUP_FTS_READY = False
+try:
+    with _LOCK, _CONN:
+        _CONN.execute(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS group_log_fts"
+            " USING fts5(content, tokenize='trigram')"
+        )
+        _CONN.execute(
+            "CREATE TRIGGER IF NOT EXISTS trg_glog_ai AFTER INSERT ON group_log BEGIN"
+            " INSERT INTO group_log_fts(rowid, content) VALUES (new.id, new.content); END"
+        )
+        _CONN.execute(
+            "CREATE TRIGGER IF NOT EXISTS trg_glog_ad AFTER DELETE ON group_log BEGIN"
+            " DELETE FROM group_log_fts WHERE rowid = old.id; END"
+        )
+    _GROUP_FTS_READY = True
+except Exception as _exc:  # noqa: BLE001
+    print(f"[fts] group_log unavailable: {type(_exc).__name__}", flush=True)

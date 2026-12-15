@@ -22,9 +22,11 @@ for _stream in (sys.stdout, sys.stderr):
 import agent
 import alerts
 import config
+import diary
 import handoff
 import health
 import identity
+import milestones
 import onebot
 import proactive
 import roster
@@ -142,6 +144,10 @@ def _flush(group_id: int) -> None:
             global _handled
             _handled += 1
             onebot.set_health(handled=_handled)
+            try:
+                store.group_log_store.add(int(group_id), 0, "assistant", "assistant", reply)
+            except Exception:  # noqa: BLE001
+                pass
     except Exception:  # noqa: BLE001
         log("处理异常：\n" + traceback.format_exc())
     finally:
@@ -177,6 +183,17 @@ def on_event(raw_event: dict[str, Any]) -> None:
         if not group_id or (caps.qq_numbers and user_id == int(_BOT.get("uin") or 0)):
             return
 
+        # 全量群聊日志（保留规则：最近 1000 条 ∪ 7 天）
+        log_id = 0
+        try:
+            log_id = store.group_log_store.add(
+                group_id, user_id, nick, "user",
+                text or (f"[图片×{len(images)}]" if images else ""),
+                kind=("image" if images else "text"),
+            )
+        except Exception as exc:  # noqa: BLE001
+            log(f"群聊日志写入异常：{type(exc).__name__}")
+
         # 关系状态：所有群消息都算一次互动（无论是否触发）
         try:
             if text:
@@ -195,7 +212,9 @@ def on_event(raw_event: dict[str, Any]) -> None:
         # 梗采集：只在出现"引号词/被解释的词"时写库
         try:
             if text:
-                store.lexicon_store.observe(group_id, text, user_id)
+                found = store.lexicon_store.observe(group_id, text, user_id)
+                if found:
+                    milestones.note_meme(group_id, found)
         except Exception as exc:  # noqa: BLE001
             log(f"梗采集异常：{type(exc).__name__}")
 
@@ -226,6 +245,16 @@ def on_event(raw_event: dict[str, Any]) -> None:
                         log(f"别称触发冷却中：group={group_id} user={user_id} alias={alias}")
             except Exception as exc:  # noqa: BLE001
                 log(f"别称判断异常：{type(exc).__name__}")
+
+        # 里程碑：加入群 / 第一次被 @ / 被夸 / 被骂 / 图片 / 被叫名字…
+        try:
+            milestones.observe_message(
+                group_id, user_id, nick, text, at_me, images,
+                is_owner=store.address_store.is_owner_uid(user_id),
+                source_id=log_id or None,
+            )
+        except Exception as exc:  # noqa: BLE001
+            log(f"里程碑判断异常：{type(exc).__name__}")
 
         if not (at_me or prefixed):
             # 没被叫到：只考虑主动发言
@@ -308,6 +337,10 @@ def _proactive_turn(group_id: int, reason: str) -> None:
         proactive.mark(group_id, reason, ok)
         if ok:
             log(f"主动发言已发送：group={group_id} reason={reason} len={len(reply)}")
+            try:
+                store.group_log_store.add(int(group_id), 0, "assistant", "assistant", reply)
+            except Exception:  # noqa: BLE001
+                pass
         else:
             log(f"主动发言发送失败：{resp.get('error')}")
     except Exception:  # noqa: BLE001
@@ -351,6 +384,12 @@ def _maybe_daily_decay() -> None:
             log(f"梗表衰减：{n} 条")
     except Exception as exc:  # noqa: BLE001
         log(f"梗表衰减失败：{type(exc).__name__}")
+    try:
+        n = store.group_log_store.cleanup_all()
+        if n:
+            log(f"群聊日志清理：{n} 条")
+    except Exception as exc:  # noqa: BLE001
+        log(f"群聊日志清理失败：{type(exc).__name__}")
 
 
 def _health_loop() -> None:
@@ -364,6 +403,7 @@ def _health_loop() -> None:
     while True:
         try:
             _maybe_daily_decay()
+            diary.maybe_write_async()
             # 按当前传输层探测真实在线（OneBot 看 online 字段；官方看是否 READY）
             probe = transport.current().probe()
             now = time.time()

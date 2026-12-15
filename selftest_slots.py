@@ -19,8 +19,9 @@ def main() -> None:
     print("== 1. 默认块的顺序 ==")
     keys = [b.key for b in slots.blocks()]
     print("  ", keys)
-    assert keys == ["rules", "canon", "group_profile", "core", "group_meta", "owner", "group_facts",
-                    "user_facts", "member_card", "lexicon", "social", "address_rules", "style"], "块顺序不对"
+    assert keys == ["rules", "canon", "group_profile", "core", "milestones", "lessons",
+                    "group_meta", "owner", "diary", "group_facts", "user_facts", "member_card",
+                    "lexicon", "social", "reflection", "address_rules", "style"], "块顺序不对"
 
     print("== 2. 空上下文只出必要块 ==")
     text = slots.render_system(_ctx())

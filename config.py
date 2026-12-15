@@ -60,6 +60,9 @@ TRANSPORT = env("TRANSPORT", "onebot").strip().lower()
 # 机器人实例标识：用于区分同一群里多个助手的说话风格（默认跟随传输层）
 BOT_VARIANT = env("BOT_VARIANT", TRANSPORT).strip().lower()
 
+# 机器人的名字（逗号分隔），用于"第一次被叫名字"等识别
+BOT_NICKS = env("BOT_NICKS", "小蓝鱼,小肥鱼,deepseek")
+
 # ---- QQ 官方机器人（只在 TRANSPORT=qqofficial 时需要）----
 QQOFFICIAL_APPID = env("QQOFFICIAL_APPID", "").strip()
 QQOFFICIAL_SECRET = env("QQOFFICIAL_SECRET", "").strip()
