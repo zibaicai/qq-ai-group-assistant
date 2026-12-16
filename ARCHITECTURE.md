@@ -1,0 +1,134 @@
+# 架构约束与不变量
+
+这是本仓库**架构硬约束的单一事实来源**。`README.md` 只做概述，`CONTRIBUTING.md`
+说明协作流程；规则的定义、编号和强制方式以本文件为准。
+
+- 决策背景：`docs/adr/`
+- 功能设计/行为规格：`docs/design/`
+- 给编码代理的入口：`AGENTS.md`
+- 可执行检查：`lint_imports.py`、`tests/selftest_*.py`、`run_tests.py`
+
+规则编号与代码报错一致；改动规则前先读「如何修改规则」。
+
+## 1. 分层
+
+| 层 | 模块 | 说明 |
+|---|---|---|
+| L0 平台 | `transport/`、`onebot.py`、`wsclient.py`、`netx.py`、`config.py`、`caps.py`、`health.py` | 网络、协议、配置、能力声明，不依赖业务 |
+| L1 领域/存储 | `store/`、`persona.py`、`slots.py`、`feature_flags.py`、`llm.py` | 数据、上下文、人格、开关、模型调用 |
+| L2 服务 | `identity.py`、`roster.py`、`social.py`、`search.py`、`media.py`、`alerts.py`、`proactive.py`、`sync.py` | 可复用业务服务 |
+| L3 编排 | `agent.py`、`blocks.py`、`tooling/`、`feature_api.py` | 模型循环、提示块、工具、功能扩展点 |
+| L4 组成 | `main.py` | 进程入口、事件调度、发送回复、定时任务 |
+| 外置功能 | `features/` | 通过 `feature_api` 挂接到 L3，只能依赖下层 |
+| 运维/测试 | `lint_imports.py`、`run_tests.py`、`backup_cloud.py`、`scripts/` | 不参与运行时依赖图 |
+
+依赖方向只能从上往下。`features/` 允许的本地依赖仅限：
+`config, feature_api, feature_flags, llm, netx, caps, media, store, transport,
+slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling` 的其它
+模块，也不允许跨功能 import。
+
+核心文件保持平铺（见 ADR-0001）；根目录每个 `.py` 必须在 `lint_imports.ROOT_ALLOWED`
+登记，否则 lint 直接报错。
+
+## 2. 硬规则（可执行）
+
+| 编号 | 规则 | 强制方式 |
+|---|---|---|
+| A1 | 根目录模块必须登记在 `ROOT_ALLOWED` | `lint_imports.py` |
+| A2 | `features/` 下每个模块必须在 `features/__init__.py` 加载 | `lint_imports.py` |
+| A3 | 只能 import 标准库或本地模块（零第三方依赖） | `lint_imports.py` |
+| A4 | import 的本地模块必须存在 | `lint_imports.py` |
+| A5 | 核心模块不得 import `features`（`feature_api` 加载器除外） | `lint_imports.py` |
+| A6 | `store/` 只能依赖 `config` / `store` | `lint_imports.py` |
+| A7 | `transport/` 不得依赖业务/功能模块 | `lint_imports.py` |
+| A8 | `persona / slots / health / caps / feature_flags` 保持纯契约，只允许白名单依赖 | `lint_imports.py` |
+| A9 | 功能模块只能依赖下层白名单，禁止依赖编排层、禁止跨功能、工具只能 import `tooling.spec` | `lint_imports.py` |
+| A10 | 功能模块的相对 import 只能在同一功能包内 | `lint_imports.py` |
+| A11 | `/chat/completions` 只能写在 `llm.py` | `lint_imports.py` |
+| A12 | 建表/改表/删表 DDL 只能写在 `store/db.py` | `lint_imports.py` |
+| A13 | `sqlite3.connect` 只能写在 `store/db.py`（`backup_cloud.py` 备份脚本例外） | `lint_imports.py` |
+| A14 | 通过 `feature_api` 注册的钩子/提供者/工具/块都必须带 `feature` 名 | `tests/selftest_architecture.py` 调用 `feature_api.audit_registrations()` |
+
+- A1–A13 由 `lint_imports.py` 扫描；`run_tests.py` 在全部自检之后自动运行它。
+- A14 是运行时契约：未带 `feature` 的注册会在测试中失败。
+- 负例测试 `tests/selftest_lint_rules.py` 保证 A3–A13 不是“只对当前代码碰巧通过”。
+- 未列入本表的文字约定属于评审规则（naming、注释风格、文件大小等），不要伪称硬规则。
+- 规则变更流程见第 7 节。
+
+## 3. 功能模块契约
+
+- 位置：`features/<name>/` 或 `features/<name>.py`；`features/__init__.py` 显式加载，**不做动态发现**。
+- 入口：模块提供 `register()`，只负责注册，不在 import 时做重活。
+- 注册方式（均带 `feature=`）：
+  - 注入块：`feature_api.register_block(key, order=..., render=..., feature=...)`
+  - 工具：`@tool` 声明后 `feature_api.register_tool(spec, feature=...)`
+  - 事件钩子：`register_hook(stage, fn, feature=..., priority=...)`
+  - 记忆提供者：`register_provider(stage, fn, feature=...)`
+  - 回复后处理：`register_reply_hook(fn, feature=...)`
+- 可用阶段：`after_parse`、`on_message`、`on_trigger`、`reply`、`startup`、`tick`、
+  `daily`、`bot_alias_set`；新增阶段前先确认现有阶段不够用并记录决策。
+- 普通回复链：`agent.run_agent` 返回 `AgentReply`，`main` 调
+  `feature_api.process_reply`，再统一做安全检查、发送和写入对话历史。
+- 需要发图等功能通过 `ReplyAction` 交给 `main` 执行；功能模块不自行决定消息发送顺序。
+- 开关：`data/features.json` 同名键；`groups` 可按群覆盖。新增功能必须补
+  `feature_flags.DEFAULTS` 和本地/云端 `features.json`。
+- 已知特例：`features/handoff.py` 作为兜底功能直接调用 `transport.current()` 发送；
+  这是延迟后台行为，不用 `ReplyAction`。其它功能的发送优先走 `main`。
+
+## 4. 存储
+
+- `store/` 是唯一持久化层；功能表也集中在 `store/db.py`（ADR-0002）。
+- 功能模块通过 `store` 的函数读写，不自己建连接/建表；A12/A13 会拦截。
+- 备份由 `backup_cloud.py` 负责，允许直接 `sqlite3.connect` 做冷备份。
+- 结构变更要同步 `store/db.py` 的建表/迁移逻辑和对应自检；不要删除已有数据。
+
+## 5. 模型调用与回复预算
+
+- 模型对话只能通过 `llm.chat`；业务代码不直接写 `/chat/completions`（A11）。
+- 初始预算：`casual` / `banter` 1024，`task` 1600。
+- 最终回复出现 `finish_reason=length` 或空正文时，自动重试：先翻倍预算，再关闭
+  thinking；仍失败返回明确提示，不发送半句、不写进历史（ADR-0003）。
+- 推理模型的思考 token 计入 `max_tokens`，改预算/重试策略前先查阅 ADR-0003。
+- 主动发言、日记、看图有独立调用预算，不受普通回复预算影响。
+
+## 6. 行为与安全边界
+
+- 人格只影响“怎么说”，不影响“说什么”；事实、权限、安全规则、触发规则不随人设变化。
+- 称呼、权限、记忆保留、触发与禁用称谓等行为规格见 `docs/design/`；它们是功能契约，
+  不是建议值。重构可以改实现，不能静默改行为。
+- 发送前必须经过 `safety.sanitize_reply`；所有者权限/主人别称只认账号等规则见设计文档。
+- 新增工具/能力必须走 `Capabilities` 声明，不靠 `hasattr` 试探平台差异。
+
+## 7. 如何修改规则
+
+1. 新增或改变架构级决策：在 `docs/adr/` 新增一条 ADR，状态 `Accepted`，引用被取代的 ADR。
+2. 在本文规则表加减/修改规则，写清编号、规则、强制方式。
+3. 同步改 `lint_imports.py` 或运行时测试；给新规则至少加一个负例/契约测试。
+4. 更新的报错必须带规则编号，方便以后查找。
+5. 不静默删除或弱化已有规则/测试；如果确实要放宽，按新 ADR 说明原因和替代保护。
+6. 文档与代码冲突时：先在 PR/对话中明确哪边是正确意图，再同步改两边；不要在未记录的情况下
+   单方面覆盖文档。
+
+## 8. 提交与发布
+
+- 任何提交前运行：
+
+```bash
+python run_tests.py
+python lint_imports.py
+```
+
+`run_tests.py` 会自动再跑一次 lint；两处都要通过。仓库可配置本地 Git hook
+（见 `CONTRIBUTING.md`）自动执行这些检查；不要用 `--no-verify` 绕过。
+
+- 本地与云端必须同步部署同一版本；不要只改一端。
+- 不提交 `.env`、`data/`、`persona_local.py`、日志和备份文件。
+- 运行时零第三方依赖（ADR-0004）；新增依赖必须先得到明确同意并记录 ADR。
+
+## 9. 文档索引
+
+- [README.md](README.md)：项目概览与快速开始
+- [CONTRIBUTING.md](CONTRIBUTING.md)：提交、测试与协作流程
+- [AGENTS.md](AGENTS.md)：编码代理入口
+- [docs/design/](docs/design/)：功能设计与行为规格
+- [docs/adr/](docs/adr/)：架构决策记录

@@ -13,6 +13,16 @@ Zero third-party dependencies.
 
 ---
 
+## 文档与规则
+
+- [ARCHITECTURE.md](./ARCHITECTURE.md)：架构硬约束、规则编号与强制方式（单一事实来源）
+- [AGENTS.md](./AGENTS.md)：给编码代理的入口与红线
+- [CONTRIBUTING.md](./CONTRIBUTING.md)：提交、测试与协作流程
+- [docs/design/](./docs/design/)：功能设计与行为规格
+- [docs/adr/](./docs/adr/)：架构决策记录
+
+架构规则变更必须走 ADR 并同步检查器/测试，不要只改文档。
+
 ## 它和普通 QQ 机器人有什么不同
 
 大多数 QQ 机器人是"接个模型，@ 一下就回"。这个项目解决的是 **"怎么让它在群里像个人"**：
@@ -58,15 +68,12 @@ main.py              事件调度、合并窗口、限流、健康检查（只�
 
 ### 外置功能模块
 
-功能代码放在 `features/<name>/`，通过 `feature_api` 注册：
+功能代码在 `features/<name>/`，通过 `feature_api` 注册注入块、工具、事件钩子、
+记忆提供者和回复处理；开关在 `data/features.json`（支持按群覆盖）。
 
-- 注入块：`feature_api.register_block(..., feature="name")`
-- 工具：`feature_api.register_tool(spec, feature="name")`
-- 事件钩子：`after_parse / on_message / on_trigger / reply / startup / tick / daily`
-- 记忆扩展：`feature_api.register_provider("memory_recall", ...)`
-- 开关：`features.json` 里同名键（`stickers / image_memory / diary / milestones / lessons / handoff`），支持 `groups` 按群覆盖
-
-功能模块**不允许** import `agent`、`blocks`、`main` 或 `tooling`（`tooling.spec` 除外），核心也不 import 具体功能模块；由 `lint_imports.py` 默认拒绝检查。
+完整的依赖方向、注册契约、规则编号（A1–A14）和强制方式见
+[ARCHITECTURE.md](./ARCHITECTURE.md)。新增功能前先读该文件与
+[CONTRIBUTING.md](./CONTRIBUTING.md)。
 
 ## 快速开始
 
@@ -199,7 +206,7 @@ python run_tests.py images   # 只跑某个（对应 tests/selftest_images.py）
 python lint_imports.py       # 单独运行分层 / 功能模块架构检查
 ```
 
-27 个自检文件在 `tests/` 下，覆盖人格判定、插槽、记忆、检索、链接、称呼、认领、双通道解析、表情包、功能钩子、思考预算/截断重试、架构与导入方向。
+28 个自检文件在 `tests/` 下，覆盖人格判定、插槽、记忆、检索、链接、称呼、认领、双通道解析、表情包、功能钩子、思考预算/截断重试、架构负例与导入方向。架构/规则文档见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 ### 思考模型的回复预算
 

@@ -1,23 +1,28 @@
-"""架构检查：分层依赖 + 外置功能模块约束。
+"""架构不变量检查（默认拒绝）。
 
-规则（默认拒绝）：
-- 根目录每个 .py 必须登记在 ROOT_ALLOWED；未知文件直接报错
-- features/ 下每个顶层模块/包必须在 features/__init__.py 里登记（由 load 加载）
-- store/* 只能依赖 config/store
-- transport/* 不得依赖业务/功能模块
-- 纯契约模块（persona/slots/health/caps/feature_flags）保持纯净
-- features/* 只能依赖下层（config、llm、netx、caps、media、store、transport、
-  slots、persona、feature_api、feature_flags、tooling.spec），不得依赖
-  agent/main/blocks/tooling.app 等编排层，也不得跨功能 import
-- 核心根模块（除 feature_api）不得 import features
-- 所有 import 必须是标准库或本地模块（零第三方依赖）
+规则编号与 docs/ARCHITECTURE.md 的规则表一一对应：
+- A1 根目录模块必须登记
+- A2 功能模块必须在 features/__init__.py 登记
+- A3 只能 import 标准库或本地模块（零第三方依赖）
+- A4 import 的本地模块必须存在
+- A5 核心模块不得 import features（loader feature_api 除外）
+- A6 store 层依赖白名单
+- A7 transport 层依赖白名单
+- A8 纯契约模块依赖白名单
+- A9 功能模块只能依赖下层，禁止编排层/跨功能
+- A10 功能模块相对 import 只能在同一功能包内
+- A11 /chat/completions 只能在 llm.py
+- A12 建表/改表 DDL 只能在 store/db.py
+- A13 sqlite3.connect 只能在 store/db.py（备份脚本除外）
+
+A14（feature_api 注册必须带 feature 名）是运行时契约，
+由 tests/selftest_architecture.py 调用 feature_api.audit_registrations() 检查。
 """
 from __future__ import annotations
 
 import ast
 import pathlib
 import sys
-from typing import Iterable
 
 ROOT = pathlib.Path(__file__).resolve().parent
 
@@ -31,7 +36,7 @@ ROOT_ALLOWED = {
 PURE_MODULES = ("persona.py", "slots.py", "health.py", "caps.py", "feature_flags.py")
 PURE_ALLOWED = {"persona_local", "config"}
 
-# features 实际允许的本地依赖（顶层或完整模块名）
+# 功能模块允许的本地依赖（顶层名或完整模块名）
 FEATURE_ALLOWED_LOCAL = {
     "config", "feature_api", "feature_flags", "llm", "netx", "caps", "media",
     "store", "transport", "slots", "persona", "tooling.spec",
@@ -43,6 +48,10 @@ FEATURE_FORBIDDEN = {
 STORE_ALLOWED = {"config", "store"}
 TRANSPORT_ALLOWED = {"transport", "onebot", "netx", "wsclient", "caps", "config", "health"}
 
+LLM_ENDPOINT_ALLOWED = {"llm.py", "lint_imports.py"}
+DDL_ALLOWED = {"store/db.py", "lint_imports.py"}
+SQLITE_CONNECT_ALLOWED = {"store/db.py", "backup_cloud.py", "lint_imports.py"}
+
 STDLIB = set(getattr(sys, "stdlib_module_names", ())) | {"__future__"}
 LOCAL_ROOTS = {p.stem for p in ROOT.glob("*.py")} | {
     p.name for p in ROOT.iterdir() if p.is_dir() and (p / "__init__.py").exists()
@@ -50,17 +59,22 @@ LOCAL_ROOTS = {p.stem for p in ROOT.glob("*.py")} | {
 }
 
 
-def module_of(path: pathlib.Path) -> str:
-    return ".".join(path.relative_to(ROOT).with_suffix("").parts)
-
-
 def imports_of(path: pathlib.Path) -> list[tuple[str, int]]:
-    """返回 [(模块完整名/相对级别, level)]。"""
+    """返回 [(模块完整名, 相对级别)]；相对 import 的级别 > 0。"""
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-    except (OSError, SyntaxError) as exc:
+        source = path.read_text(encoding="utf-8")
+    except OSError as exc:
         print(f"[lint] 跳过 {path.name}: {exc}")
         return []
+    try:
+        return _imports_from_source(source)
+    except SyntaxError as exc:
+        print(f"[lint] 跳过 {path.name}: {exc}")
+        return []
+
+
+def _imports_from_source(source: str) -> list[tuple[str, int]]:
+    tree = ast.parse(source)
     out: list[tuple[str, int]] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -78,8 +92,7 @@ def top(name: str) -> str:
 def module_exists(name: str) -> bool:
     if not name:
         return True
-    parts = name.split(".")
-    base = ROOT.joinpath(*parts)
+    base = ROOT.joinpath(*name.split("."))
     return base.with_suffix(".py").exists() or (base / "__init__.py").exists()
 
 
@@ -87,7 +100,9 @@ def check_roots() -> list[str]:
     problems: list[str] = []
     for path in sorted(ROOT.glob("*.py")):
         if path.stem not in ROOT_ALLOWED:
-            problems.append(f"根目录出现未登记模块 {path.name}（请归类并更新 ROOT_ALLOWED）")
+            problems.append(
+                f"[A1] 根目录出现未登记模块 {path.name}（请归类并更新 ROOT_ALLOWED）"
+            )
     return problems
 
 
@@ -111,7 +126,68 @@ def check_feature_manifest() -> list[str]:
                 loaded.update(a.name for a in node.names)
     for name in items:
         if name not in loaded:
-            problems.append(f"功能模块 features.{name} 没有在 features/__init__.py 中加载")
+            problems.append(
+                f"[A2] 功能模块 features.{name} 没有在 features/__init__.py 中加载"
+            )
+    return problems
+
+
+def check_source(rel: str, source: str) -> list[str]:
+    """检查一段源码，供文件扫描与负例测试共用。"""
+    problems: list[str] = []
+    rel = rel.replace("\\", "/")
+    name = rel.rsplit("/", 1)[-1]
+    is_feature = rel.startswith("features/")
+
+    try:
+        imports = _imports_from_source(source)
+    except SyntaxError as exc:
+        return [f"[syntax] {rel}: 无法解析：{exc.msg}"]
+    for module, level in imports:
+        if level:
+            if is_feature and rel != "features/__init__.py":
+                # 只允许同一功能包内的相对 import；top-level 功能模块禁止相对 import
+                if level > 1 or rel.count("/") == 1:
+                    problems.append(
+                        f"[A10] {rel}: 相对 import 越过当前功能包（level={level}）"
+                    )
+            continue
+        t = top(module)
+        if t in STDLIB:
+            continue
+        if t not in LOCAL_ROOTS:
+            problems.append(f"[A3] {rel}: 引入非标准库且非本地模块 {module}")
+            continue
+        if not module_exists(module):
+            problems.append(f"[A4] {rel}: import 的本地模块不存在 {module}")
+            continue
+        if t == "features" and not is_feature and name != "feature_api.py":
+            problems.append(f"[A5] {rel}: 核心模块不得 import {module}")
+        if rel.startswith("store/"):
+            if t not in STORE_ALLOWED:
+                problems.append(f"[A6] {rel}: 存储层不得依赖 {module}")
+        elif rel.startswith("transport/"):
+            if t not in TRANSPORT_ALLOWED:
+                problems.append(f"[A7] {rel}: 传输层不得依赖 {module}")
+        elif name in PURE_MODULES:
+            if t not in PURE_ALLOWED:
+                problems.append(f"[A8] {rel}: 纯契约模块不得依赖 {module}")
+        elif is_feature:
+            if t in FEATURE_FORBIDDEN:
+                problems.append(f"[A9] {rel}: 功能模块不得依赖编排层 {module}")
+            elif t == "tooling":
+                if module != "tooling.spec":
+                    problems.append(f"[A9] {rel}: 功能模块只能使用 tooling.spec，不得 {module}")
+            elif t not in FEATURE_ALLOWED_LOCAL:
+                problems.append(f"[A9] {rel}: 功能模块不得依赖 {module}")
+
+    if "chat/completions" in source and rel not in LLM_ENDPOINT_ALLOWED:
+        problems.append(f"[A11] {rel}: 模型对话 endpoint 只能写在 llm.py")
+    if any(x in source for x in ("CREATE TABLE", "ALTER TABLE", "DROP TABLE")):
+        if rel not in DDL_ALLOWED:
+            problems.append(f"[A12] {rel}: 建表/改表 DDL 只能写在 store/db.py")
+    if "sqlite3.connect" in source and rel not in SQLITE_CONNECT_ALLOWED:
+        problems.append(f"[A13] {rel}: sqlite3.connect 只能写在 store/db.py")
     return problems
 
 
@@ -127,44 +203,12 @@ def check_imports() -> list[str]:
             continue
         seen.add(path)
         rel = path.relative_to(ROOT).as_posix()
-        is_feature = rel.startswith("features/")
-        for name, level in imports_of(path):
-            if not name:
-                continue
-            if level:
-                # 相对 import：只允许 feature 内部或同包
-                if level >= 3 and is_feature:
-                    problems.append(f"{rel}: 相对 import 越过 features 边界（level={level}）")
-                continue
-            t = top(name)
-            if t in STDLIB:
-                continue
-            if t not in LOCAL_ROOTS:
-                problems.append(f"{rel}: 引入非标准库且非本地模块 {name}")
-                continue
-            if not module_exists(name):
-                problems.append(f"{rel}: import 的本地模块不存在 {name}")
-                continue
-            # 核心不得 import features（loader 除外）
-            if t == "features" and path.name != "feature_api.py":
-                problems.append(f"{rel}: 核心模块不得 import {name}")
-            if rel.startswith("store/"):
-                if t not in STORE_ALLOWED:
-                    problems.append(f"{rel}: 存储层不得依赖 {name}")
-            elif rel.startswith("transport/"):
-                if t not in TRANSPORT_ALLOWED:
-                    problems.append(f"{rel}: 传输层不得依赖 {name}")
-            elif path.name in PURE_MODULES:
-                if t not in PURE_ALLOWED:
-                    problems.append(f"{rel}: 纯契约模块不得依赖 {name}")
-            elif is_feature:
-                if t in FEATURE_FORBIDDEN:
-                    problems.append(f"{rel}: 功能模块不得依赖编排层 {name}")
-                elif t == "tooling":
-                    if name != "tooling.spec":
-                        problems.append(f"{rel}: 功能模块只能使用 tooling.spec，不得 {name}")
-                elif t not in FEATURE_ALLOWED_LOCAL and t not in {"tooling"}:
-                    problems.append(f"{rel}: 功能模块不得依赖 {name}")
+        try:
+            source = path.read_text(encoding="utf-8")
+        except OSError as exc:
+            problems.append(f"[A4] {rel}: 无法读取源文件：{exc}")
+            continue
+        problems.extend(check_source(rel, source))
     return problems
 
 
@@ -176,9 +220,9 @@ def main() -> int:
     if problems:
         for p in problems:
             print(f"[lint] {p}")
-        print(f"\n发现 {len(problems)} 处架构问题")
+        print(f"\n发现 {len(problems)} 处架构问题（规则说明见 ARCHITECTURE.md）")
         return 1
-    print("架构检查通过（分层/功能模块/零依赖）")
+    print("架构检查通过（规则 A1–A13；A14 由架构自检覆盖）")
     return 0
 
 

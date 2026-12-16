@@ -18,6 +18,7 @@ _LOADED = False
 _HOOKS: dict[str, list[tuple[int, str, Callable[..., Any]]]] = {}
 _PROVIDERS: dict[str, list[tuple[int, str, Callable[..., Any]]]] = {}
 _TOOLS: list[Any] = []
+_BLOCKS: list[tuple[str, str]] = []
 
 
 @dataclass
@@ -174,6 +175,26 @@ def tools() -> list[Any]:
     return list(_TOOLS)
 
 
+def audit_registrations() -> list[str]:
+    """运行时契约检查：features/ 注册的钩子/提供者/工具/块都必须带 feature 名。"""
+    problems: list[str] = []
+    for stage, hooks in _HOOKS.items():
+        for _prio, feature, fn in hooks:
+            if not feature:
+                problems.append(f"钩子 {stage}/{getattr(fn, '__name__', '?')} 缺少 feature")
+    for stage, providers in _PROVIDERS.items():
+        for _prio, feature, fn in providers:
+            if not feature:
+                problems.append(f"提供者 {stage}/{getattr(fn, '__name__', '?')} 缺少 feature")
+    for spec in _TOOLS:
+        if not getattr(spec, "feature", ""):
+            problems.append(f"工具 {getattr(spec, 'name', '?')} 缺少 feature")
+    for key, feature in _BLOCKS:
+        if not feature:
+            problems.append(f"注入块 {key} 缺少 feature")
+    return problems
+
+
 def register_block(key: str, *, order: int, render: Callable[..., str | None],
                    budget: int = 0, required: bool = False, feature: str = "") -> None:
     def guarded(ctx: Any) -> str | None:
@@ -183,3 +204,4 @@ def register_block(key: str, *, order: int, render: Callable[..., str | None],
 
     slots.register(slots.Block(key=key, order=order, budget=budget, required=required,
                                render=guarded))
+    _BLOCKS.append((key, feature))

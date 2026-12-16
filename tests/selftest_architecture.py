@@ -34,8 +34,26 @@ def main() -> None:
         assert name in names, (name, names)
     print("  ok")
 
+    print("== 4b. 功能注册契约（A14）==")
+    audit = feature_api.audit_registrations()
+    assert audit == [], audit
+    feature_api.register_hook("__selftest_bad__", lambda **kw: None)
+    audit = feature_api.audit_registrations()
+    assert any("__selftest_bad__" in p for p in audit), audit
+    print("  ok")
+
     print("== 5. 分层/功能模块架构检查 ==")
     assert lint_imports.main() == 0
+    print("== 5b. 规则文档存在（防误删）==")
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    arch = (root / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    for i in range(1, 15):
+        assert f"| A{i} |" in arch, f"ARCHITECTURE.md 缺少规则 A{i}"
+    for rel in ("AGENTS.md", "docs/adr/README.md", "docs/design/README.md"):
+        assert (root / rel).exists(), rel
+    print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")
     import json
     import tempfile

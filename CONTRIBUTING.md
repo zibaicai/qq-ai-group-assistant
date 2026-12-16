@@ -7,46 +7,59 @@ python run_tests.py
 python lint_imports.py
 ```
 
-`run_tests.py` 最后会自动再跑一次 `lint_imports.py`；两者都要通过。
+`run_tests.py` 会在全部自检之后自动再跑一次 `lint_imports.py`；两者都要通过。
 
-## 分层约定
+本地门禁是可选的，但建议启用：
 
-```
-L0 平台      transport/、onebot、wsclient、netx、config、caps、health
-L1 领域      store/、persona、slots、feature_flags、llm
-L2 服务      roster、social、search、media、alerts、identity、proactive
-L3 编排      agent、blocks、tooling、feature_api
-L4 组成      main、sync、scripts
-外置功能     features/<name>/（只能依赖 L0-L2、feature_api、feature_flags、slots、
-             persona、tooling.spec）
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install_git_hooks.ps1
 ```
 
-- 上层可以依赖下层，**反向依赖会被 `lint_imports.py` 拦下**
-- `store/` 不得 import 上层（只允许 `config`、`store`）
-- `transport/` 不得 import 业务/功能模块
-- **核心不得 import 任何具体功能模块**（只有 `feature_api` 负责加载）
-- **功能模块不得 import `agent`、`blocks`、`main`、`tooling`（`tooling.spec` 除外）、`onebot`**
-- 根目录每个 `.py` 都要登记在 `lint_imports.py` 的 `ROOT_ALLOWED`；`features/` 下每个模块都要在 `features/__init__.py` 登记
-- 所有 import 必须是标准库或本地模块（零第三方依赖）
-- 新增开关：`features.json` 同名键；功能代码里由 `feature_api` 自动按开关与群覆盖过滤
+或直接运行 `scripts\install_git_hooks.bat`。启用后：
+
+- `pre-commit`：`python lint_imports.py`
+- `pre-push`：`python run_tests.py`
+
+紧急情况可设置 `QQ_SKIP_HOOKS=1` 或使用 `--no-verify` 临时跳过（不推荐）。
+
+## 先读这些
+
+- [ARCHITECTURE.md](ARCHITECTURE.md)：架构硬约束、规则编号（A1–A14）、强制方式
+- [AGENTS.md](AGENTS.md)：编码代理入口与红线
+- [docs/design/](docs/design/)：功能设计与行为规格
+- [docs/adr/](docs/adr/)：架构决策记录
+
+规则只认一份：架构硬规则以 `ARCHITECTURE.md` 为准，README 和本文件不重复正文。
+
+## 修改架构规则
+
+1. 架构级决策/放宽先新增一条 ADR（复制 `docs/adr/template.md`，只追加、不改旧 ADR）。
+2. 同步更新 `ARCHITECTURE.md` 规则表和 `lint_imports.py`（或对应的运行时测试）。
+3. 给新规则加至少一个负例或契约测试；报错带规则编号。
+4. 不静默删除或弱化已有规则、检查器或测试；若必须放宽，按新 ADR 说明原因。
+5. 文档与实现不一致时，先在 issue/PR 中说明哪边是意图，再同步改两边。
 
 ## 新增一个外置功能模块
 
-1. 在 `features/` 下建包（例如 `features/foo/`），实现 `register()`；在 `features/__init__.py` 里登记加载。
-2. 需要注入块就用 `feature_api.register_block(key, order=..., render=..., feature="foo")`；
-   需要工具就用 `@tool` 声明并通过 `feature_api.register_tool(spec, feature="foo")` 注册；
-   需要事件/定时就用 `register_hook(stage, fn, feature="foo", priority=...)`。
-3. 在 `feature_flags.DEFAULTS` 里加默认值，并写进 `data/features.json` 文档/示例。
-4. **只能 import 下层**；不要从核心 `agent/blocks/main` 拿东西；需要模型调用用 `llm.chat`。
-5. 为它写自检（`tests/selftest_*.py`），确认 `python run_tests.py` 和 `lint_imports.py` 都过。
+完整契约见 `ARCHITECTURE.md` 第 3 节；最小步骤：
+
+1. 在 `features/` 下建包（例如 `features/foo/`），实现 `register()`；在
+   `features/__init__.py` 显式加载。
+2. 用 `feature_api` 注册块/工具/钩子/提供者；全部带 `feature="foo"`。
+3. 在 `feature_flags.DEFAULTS` 增加开关默认值；补齐本地/云端
+   `data/features.json`。
+4. 只依赖下层；不要在功能模块里 import `agent/blocks/main/tooling`（`tooling.spec`
+   除外），不要自己连接数据库或写 DDL。
+5. 写自检并运行 `python run_tests.py`；新增架构级边界时同步更新 docs/ADR。
+6. 需要与平台相关的能力时走 `Capabilities`；发图等普通附加动作走 `ReplyAction`。
 
 ## 几个约定
 
-1. 人格只影响"怎么说"，不影响"说什么"；事实、权限、安全规则不随人设变化。
-2. 新增注入块请注册到 `slots`，带 order / budget / required；功能块由 `feature_api` 注册。
-3. 新增工具请在 `tooling/tools/` 或功能模块里用 `@tool` 声明，写清参数与用途。
-4. 涉及平台差异的，走 `Capabilities` 声明，不要 `hasattr` 试探；发图等特殊能力用 `Transport.send_image`。
-5. 不提交 `.env`、`data/`、`persona_local.py`。
+1. 人格只影响“怎么说”，不影响“说什么”；事实、权限、安全规则和触发规则不随人设变化。
+2. 称呼、权限、记忆保留、触发与禁用称谓等行为规格见 `docs/design/`；重构可以改实现，不能静默改行为。
+3. 涉及平台差异的，走 `Capabilities` 声明，不要 `hasattr` 试探。
+4. 不提交 `.env`、`data/`、`persona_local.py`、日志、备份文件。
+5. 本地与云端保持同一版本；部署前先确认测试通过。
 
 ## Issue
 

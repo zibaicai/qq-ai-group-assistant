@@ -1,0 +1,12 @@
+# ADR 索引
+
+架构决策记录（ADR）只追加、不回头改写。要改变已接受的决策，请新增一条 ADR，并在新 ADR 里引用被取代的编号。
+
+| 编号 | 决策 | 状态 |
+|---|---|---|
+| [0001](0001-external-feature-modules.md) | 外置功能模块与 feature_api | Accepted |
+| [0002](0002-central-store-and-feature-flags.md) | 集中式 store 与 features.json 开关 | Accepted |
+| [0003](0003-reasoning-budget-and-retry.md) | 推理模型的回复预算与截断重试 | Accepted |
+| [0004](0004-zero-third-party-dependencies.md) | 零第三方依赖 | Accepted |
+
+新增 ADR 时复制 [template.md](template.md)。
