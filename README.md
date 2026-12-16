@@ -43,7 +43,9 @@ main.py              事件调度、合并窗口、限流、健康检查
      ├── slots.py        上下文插槽（带顺序、预算、必需性）
      ├── blocks.py       注入块（规则/人设/群情/事实/称呼/梗/关系/模式）
      ├── store/          SQLite：消息、事实、核心记忆、关系、成员、梗、身份
-     └── tooling/        工具注册表（搜索、记忆、群情、文件）
+     ├── tooling/        工具注册表（搜索、记忆、群情、文件、看图）
+     ├── tests/          自检（python run_tests.py）
+     └── scripts/        Windows 启动 / 守护脚本
 ```
 
 ## 快速开始
@@ -88,6 +90,8 @@ python3 main.py
 ```
 
 打开 `http://127.0.0.1:18080/health` 查看状态。
+
+Windows 的启动/守护脚本在 `scripts/`：`start.bat`、`stop.bat`、`restart.bat`、`status.bat`、`start_all.bat`；自启用 `scripts/start_all.vbs` / `scripts/watch.vbs`。
 
 ## 配置
 
@@ -159,11 +163,12 @@ python3 main.py
 ## 测试
 
 ```bash
-for t in selftest*.py; do python3 "$t" || echo "FAIL $t"; done
-python3 lint_imports.py     # 分层依赖检查
+python run_tests.py          # 运行 tests/ 下全部自检
+python run_tests.py images   # 只跑某个（对应 tests/selftest_images.py）
+python lint_imports.py       # 分层依赖检查
 ```
 
-16 个自检文件覆盖人格判定、插槽、记忆、检索、链接、称呼、认领、双通道解析与导入方向。
+23 个自检文件在 `tests/` 下，覆盖人格判定、插槽、记忆、检索、链接、称呼、认领、双通道解析与导入方向。
 
 ## 路线图
 

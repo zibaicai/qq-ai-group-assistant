@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.."
 title Start All - QQ Assistant
 
 if exist "data\PAUSE" (

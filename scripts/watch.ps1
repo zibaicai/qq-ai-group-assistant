@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$root = 'D:\Program\Agent\qq-assistant'
+$root = Split-Path -Parent $PSScriptRoot
 $logDir = Join-Path $root 'logs'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir 'supervisor.log'
@@ -79,7 +79,7 @@ while ($true) {
 
         if (-not $p18080) {
             Write-Log "业务端未监听 18080，拉起 qq-assistant"
-            Start-Process -FilePath (Join-Path $root 'start.bat') -WindowStyle Hidden
+            Start-Process -FilePath (Join-Path $root 'scripts\start.bat') -WindowStyle Hidden
             Write-Log "已发起业务端启动"
         }
     } catch {

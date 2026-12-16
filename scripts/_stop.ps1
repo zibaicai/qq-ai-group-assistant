@@ -1,8 +1,8 @@
-# 停止 qq-assistant（PID 文件优先，端口兜底），并写停止信号让 start.bat 不再拉起
+﻿# 停止 qq-assistant（PID 文件优先，端口兜底），并写停止信号让 start.bat 不再拉起
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $dataDir = Join-Path $root 'data'
 $pidFile = Join-Path $dataDir 'agent.pid'
 $stopFlag = Join-Path $dataDir '.stop'

@@ -17,3 +17,5 @@ qq-assistant-deploy.tgz
 .last-restart
 .watch-heartbeat
 logs/
+_patch.tgz
+dist/

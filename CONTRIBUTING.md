@@ -3,7 +3,7 @@
 ## 提交前
 
 ```bash
-for t in selftest*.py; do python3 "$t" || echo "FAIL $t"; done
+python run_tests.py
 python3 lint_imports.py
 ```
 
