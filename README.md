@@ -199,7 +199,16 @@ python run_tests.py images   # 只跑某个（对应 tests/selftest_images.py）
 python lint_imports.py       # 单独运行分层 / 功能模块架构检查
 ```
 
-26 个自检文件在 `tests/` 下，覆盖人格判定、插槽、记忆、检索、链接、称呼、认领、双通道解析、表情包、功能钩子、架构与导入方向。
+27 个自检文件在 `tests/` 下，覆盖人格判定、插槽、记忆、检索、链接、称呼、认领、双通道解析、表情包、功能钩子、思考预算/截断重试、架构与导入方向。
+
+### 思考模型的回复预算
+
+`deepseek-flash` 等推理模型会把思考 token 计入 `max_tokens`。额度太低时会出现半句截断或空正文（`finish_reason=length` / 只有 `reasoning_content`）。
+
+- 闲聊/玩笑模式初始预算 1024，正经模式 1600；这类回复的思考量与正文长度相关，预算保持充足
+- 首个回复出现 `finish_reason=length` 或空正文时，自动重试：先把预算翻倍，再把 thinking 关闭（`thinking: {"type": "disabled"}`）
+- 重试仍失败时返回明确的“刚才想太久了”提示，不发送半句话，也不写进历史
+- 日志会标出 `[length]`、`[empty]`、`[retry]`、`[persona]`，便于排查
 
 ## 路线图
 

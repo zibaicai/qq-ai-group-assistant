@@ -189,6 +189,61 @@ def _finish_diag(data: dict[str, Any], msg: dict[str, Any]) -> str:
     return " ".join(parts)
 
 
+FAILED_REPLY = "刚才想太久了，话没说完。你再问我一次？"
+_RETRY_MIN_TOKENS = 2048
+_RETRY_MAX_TOKENS = 8192
+
+
+def _choice(data: dict[str, Any]) -> dict[str, Any]:
+    return (data.get("choices") or [{}])[0] or {}
+
+
+def _is_length(data: dict[str, Any]) -> bool:
+    return _choice(data).get("finish_reason") == "length"
+
+
+def _retry_reply(messages: list[dict[str, Any]], *, mode: str, base_max_tokens: int,
+                 temperature: float, reason: str) -> AgentReply | None:
+    """length / 空正文时重试：先加倍预算，再尝试关闭 thinking。"""
+    retry_max = min(max(int(base_max_tokens) * 2, _RETRY_MIN_TOKENS), _RETRY_MAX_TOKENS)
+    attempts = (
+        ("提升预算", False),
+        ("关闭思考", True),
+    )
+    for label, thinking_off in attempts:
+        payload: dict[str, Any] = {
+            "model": config.DEEPSEEK_MODEL,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": retry_max,
+        }
+        if thinking_off:
+            payload["thinking"] = {"type": "disabled"}
+        try:
+            data = llm.chat(payload)
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", "replace")[:200]
+            print(f"[retry] {reason} {label} HTTP {exc.code}: {body}", flush=True)
+            continue
+        except Exception as exc:  # noqa: BLE001
+            print(f"[retry] {reason} {label} 失败：{type(exc).__name__}: {exc}", flush=True)
+            continue
+        msg = _choice(data).get("message") or {}
+        content = (msg.get("content") or "").strip()
+        if _is_length(data):
+            print(f"[retry] {reason} {label} max_tokens={retry_max} 仍被截断 "
+                  f"{_finish_diag(data, msg)}", flush=True)
+            continue
+        if not content:
+            print(f"[retry] {reason} {label} max_tokens={retry_max} 空正文 "
+                  f"{_finish_diag(data, msg)}", flush=True)
+            continue
+        print(f"[retry] {reason} {label} max_tokens={retry_max} 成功 "
+              f"{_finish_diag(data, msg)}", flush=True)
+        return AgentReply(content, mode)
+    return None
+
+
 def run_agent(group_id: int, user_id: int, nick: str, text: str,
               images: list[str] | None = None) -> AgentReply:
     """处理一条（或合并后的）消息，返回要发到群里的文本。"""
@@ -236,14 +291,28 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
 
         msg = (data.get("choices") or [{}])[0].get("message") or {}
         calls = msg.get("tool_calls") or []
+        if _is_length(data):
+            print(f"[length] mode={mode} tool_calls={len(calls)} "
+                  f"{_finish_diag(data, msg)}", flush=True)
         if not calls:
             raw_content = (msg.get("content") or "").strip()
-            raw_reply = raw_content or "（没有生成内容）"
+            truncated = _is_length(data)
             if not raw_content:
                 print(f"[empty] mode={mode} {_finish_diag(data, msg)}", flush=True)
-            else:
-                print(f"[persona] mode={mode} reply_len={len(raw_reply)} {_finish_diag(data, msg)}", flush=True)
-            return AgentReply(raw_reply, mode)
+            elif not truncated:
+                print(f"[persona] mode={mode} reply_len={len(raw_content)} "
+                      f"{_finish_diag(data, msg)}", flush=True)
+            if truncated or not raw_content:
+                reason = "length" if truncated else "empty"
+                retried = _retry_reply(
+                    messages, mode=mode, base_max_tokens=params["max_tokens"],
+                    temperature=params["temperature"], reason=reason,
+                )
+                if retried is not None:
+                    return retried
+                print(f"[retry] {reason} 全部失败，返回明确提示", flush=True)
+                return AgentReply(FAILED_REPLY, mode, store_history=False)
+            return AgentReply(raw_content, mode)
 
         messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
         # 一旦要调工具就说明是正事：后续轮次切回认真模式，避免被短输出截断
@@ -272,9 +341,21 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
         })
         final_msg = (data.get("choices") or [{}])[0].get("message") or {}
         final_raw = (final_msg.get("content") or "").strip()
-        if not final_raw:
+        final_truncated = _is_length(data)
+        if final_truncated:
+            print(f"[length] final {_finish_diag(data, final_msg)}", flush=True)
+        elif not final_raw:
             print(f"[empty] final {_finish_diag(data, final_msg)}", flush=True)
-        reply = final_raw or "（超时）"
+        if final_truncated or not final_raw:
+            retried = _retry_reply(
+                messages, mode=mode, base_max_tokens=4096,
+                temperature=0.3, reason=("length" if final_truncated else "empty"),
+            )
+            if retried is not None:
+                return retried
+            print("[retry] final 全部失败，返回明确提示", flush=True)
+            return AgentReply(FAILED_REPLY, mode, store_history=False)
+        reply = final_raw
     except Exception as exc:  # noqa: BLE001
         reply = f"收尾阶段失败：{type(exc).__name__}: {exc}"
     reply = reply.strip()

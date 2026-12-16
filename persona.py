@@ -220,9 +220,14 @@ def style_block(mode: str) -> str:
 
 
 def sampling(mode: str) -> dict:
-    """按模式给采样参数。"""
+    """按模式给采样参数。
+
+    注意：deepseek-flash 等推理模型会把思考 token 计入 max_tokens；
+    额度给太小会出现半句截断或空正文（finish_reason=length / reasoning-only）。
+    社区常见起点是 1024 以上，chat 模式至少留 1024，遇到截断再走重试。
+    """
     if mode == MODE_BANTER:
-        return {"temperature": 0.95, "max_tokens": 160}
+        return {"temperature": 0.95, "max_tokens": 1024}
     if mode == MODE_CASUAL:
-        return {"temperature": 0.9, "max_tokens": 220}
+        return {"temperature": 0.9, "max_tokens": 1024}
     return {"temperature": 0.35, "max_tokens": 1600}
