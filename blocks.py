@@ -246,6 +246,24 @@ def _recent_images(ctx: slots.TurnContext) -> str | None:
     return "【最近的图片】（想看某张就调用 view_image，参数 image_id）\n" + "\n".join(lines)
 
 
+def _stickers(ctx: slots.TurnContext) -> str | None:
+    """表情包提示：只列可用标签，不列图片。"""
+    if not getattr(config, "STICKER_ENABLED", False):
+        return None
+    try:
+        import stickers
+        tags = stickers.prompt_tags(24)
+    except Exception:  # noqa: BLE001
+        tags = []
+    if not tags:
+        return None
+    return (
+        "【表情包】合适时可以在回复末尾写 [[表情:标签]] 配一张表情包"
+        "（一条最多一张，拿不准就别用，正经回答里别用）。\n"
+        "可用标签：" + "、".join(tags)
+    )
+
+
 def _reflection(ctx: slots.TurnContext) -> str | None:
     return (
         "【怎么想事】\n"
@@ -285,6 +303,7 @@ def register_defaults() -> None:
         slots.register(slots.Block("lexicon", order=50, budget=0, required=False, render=_lexicon))
     if on("social"):
         slots.register(slots.Block("social", order=60, budget=0, required=False, render=_social))
+    slots.register(slots.Block("stickers", order=96, budget=0, required=False, render=_stickers))
     slots.register(slots.Block("reflection", order=97, budget=0, required=False, render=_reflection))
     slots.register(slots.Block("address_rules", order=98, budget=0, required=False, render=_address_rules))
     slots.register(slots.Block("style", order=99, budget=0, required=True, render=_style))

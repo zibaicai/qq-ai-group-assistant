@@ -21,6 +21,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 import agent
 import alerts
+import caps
 import config
 import diary
 import handoff
@@ -33,6 +34,7 @@ import roster
 import safety
 import search
 import social as socialmod
+import stickers
 import store
 import sync
 import transport
@@ -129,26 +131,66 @@ def _flush(group_id: int) -> None:
                 images = images + [u for u in imgs if u not in images]
         images = images[:3]
         log(f"group={group_id} user={nick}({uid}) 处理 {len(batch)} 条，图片 {len(images)} 张")
-        reply = agent.run_agent(int(group_id), int(uid), nick, text, images)
-        reply, banned = safety.sanitize_reply(reply)
+        raw_reply = agent.run_agent(int(group_id), int(uid), nick, text, images)
+        clean_reply, sticker_tag = stickers.split_reply(raw_reply)
+        reply, banned = safety.sanitize_reply(clean_reply)
         if banned:
             log(f"回复含禁用称谓已清理: {banned}")
         at = at_target
-        resp = transport.current().send(group_key, reply, at_user=at, reply_to=reply_to)
-        if resp.get("status") == "failed":
-            log(f"发送失败，2 秒后重试一次：{resp.get('error')}")
-            time.sleep(2)
+        text_sent = False
+        if reply.strip():
             resp = transport.current().send(group_key, reply, at_user=at, reply_to=reply_to)
-        if resp.get("status") == "failed":
-            log(f"发送失败（已重试）：{resp.get('error')}")
-        else:
-            global _handled
-            _handled += 1
-            onebot.set_health(handled=_handled)
-            try:
-                store.group_log_store.add(int(group_id), 0, "assistant", "assistant", reply)
-            except Exception:  # noqa: BLE001
-                pass
+            if resp.get("status") == "failed":
+                log(f"发送失败，2 秒后重试一次：{resp.get('error')}")
+                time.sleep(2)
+                resp = transport.current().send(group_key, reply, at_user=at, reply_to=reply_to)
+            if resp.get("status") == "failed":
+                log(f"发送失败（已重试）：{resp.get('error')}")
+            else:
+                text_sent = True
+                global _handled
+                _handled += 1
+                onebot.set_health(handled=_handled)
+                try:
+                    store.group_log_store.add(int(group_id), 0, "assistant", "assistant", reply)
+                except Exception:  # noqa: BLE001
+                    pass
+        # 表情包：只走标签快路；任务模式在 agent 已剥离；这里再按闸门校验
+        sticker = None
+        if sticker_tag and config.STICKER_ENABLED:
+            if not caps.has("send_image", default=True):
+                log(f"表情包未发送：{sticker_tag} -> 当前通道不支持发图")
+            else:
+                entry, why = stickers.choose(sticker_tag, int(group_id))
+                if entry:
+                    ok, why2 = stickers.gate(int(group_id), entry)
+                    if ok:
+                        sticker = entry
+                    else:
+                        log(f"表情包闸门：{sticker_tag} -> {why2}")
+                else:
+                    log(f"表情包未发送：{sticker_tag} -> {why}")
+        if sticker is not None:
+            resp2 = transport.current().send_image(
+                group_key, stickers.entry_path(sticker), reply_to=reply_to
+            )
+            if resp2.get("status") == "failed":
+                log(f"表情发送失败：{resp2.get('error')}")
+            else:
+                stickers.record_send(int(group_id), sticker)
+                log(f"表情已发送：{sticker.get('id')}（{sticker_tag}）")
+                try:
+                    store.group_log_store.add(
+                        int(group_id), 0, "assistant", "assistant",
+                        f"[表情包:{sticker_tag}]", kind="sticker",
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+                if not text_sent:
+                    _handled += 1
+                    onebot.set_health(handled=_handled)
+        elif not text_sent:
+            log("回复为空且表情未发送")
     except Exception:  # noqa: BLE001
         log("处理异常：\n" + traceback.format_exc())
     finally:
@@ -415,6 +457,12 @@ def _maybe_daily_decay() -> None:
             log(f"图片索引孤儿清理：{m} 条")
     except Exception as exc:  # noqa: BLE001
         log(f"图片索引清理失败：{type(exc).__name__}")
+    try:
+        n = store.sticker_log_store.cleanup()
+        if n:
+            log(f"表情发送记录清理：{n} 条")
+    except Exception as exc:  # noqa: BLE001
+        log(f"表情发送记录清理失败：{type(exc).__name__}")
 
 
 def _health_loop() -> None:
@@ -506,6 +554,10 @@ def main() -> None:
             log(f"{active} 启动失败：{type(exc).__name__}: {exc}")
 
     threading.Thread(target=_health_loop, daemon=True).start()
+    try:
+        stickers.sync_from_master_async()
+    except Exception as exc:  # noqa: BLE001
+        log(f"表情库同步启动失败：{type(exc).__name__}")
     atexit.register(lambda: PID_FILE.unlink(missing_ok=True))
     log(f"事件监听：http://{config.LISTEN_HOST}:{config.LISTEN_PORT}/onebot")
     log(f"健康检查：http://{config.LISTEN_HOST}:{config.LISTEN_PORT}/health")

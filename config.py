@@ -71,6 +71,18 @@ IMAGE_FOLLOWUP_SEC = env_int("IMAGE_FOLLOWUP_SEC", 90)  # 同一人发图后自�
 IMAGE_EVICT_MEM_PCT = env_int("IMAGE_EVICT_MEM_PCT", 85)
 IMAGE_EVICT_DISK_PCT = env_int("IMAGE_EVICT_DISK_PCT", 85)
 
+# ---- 表情包 ----
+STICKER_ENABLED = env("STICKER_ENABLED", "1").strip().lower() not in ("0", "false", "no")
+_sticker_dir = env("STICKER_DIR", "data/stickers") or "data/stickers"
+STICKER_DIR = Path(_sticker_dir) if Path(_sticker_dir).is_absolute() else (BASE_DIR / _sticker_dir)
+STICKER_COOLDOWN_SEC = env_float("STICKER_COOLDOWN_SEC", 60.0)
+STICKER_MAX_PER_HOUR = env_int("STICKER_MAX_PER_HOUR", 6)
+STICKER_DUP_TTL = env_int("STICKER_DUP_TTL", 86400)
+STICKERS_MASTER = env("STICKERS_MASTER", "1" if TRANSPORT == "qqofficial" else "0").strip().lower() in ("1", "true", "yes")
+STICKER_SYNC_ON_START = env("STICKER_SYNC_ON_START", "0").strip().lower() in ("1", "true", "yes")
+STICKER_SYNC_FROM = env("STICKER_SYNC_FROM", "")
+STICKER_SYNC_KEY = env("STICKER_SYNC_KEY", "")
+
 # ---- QQ 官方机器人（只在 TRANSPORT=qqofficial 时需要）----
 QQOFFICIAL_APPID = env("QQOFFICIAL_APPID", "").strip()
 QQOFFICIAL_SECRET = env("QQOFFICIAL_SECRET", "").strip()

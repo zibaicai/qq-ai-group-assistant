@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from tooling.spec import ToolSpec
 
-from . import files, group, images, memory, web
+from . import files, group, images, memory, sticker_admin, web
 
 SPECS: list[ToolSpec] = [
     web.web_fetch,
@@ -15,6 +15,7 @@ SPECS: list[ToolSpec] = [
     memory.set_bot_alias,
     memory.record_correction,
     images.view_image,
+    sticker_admin.sticker_admin,
     group.group_info,
     group.member_info,
     files.write_note,

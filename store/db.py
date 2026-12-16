@@ -289,6 +289,14 @@ CREATE TABLE IF NOT EXISTS image_index (
 );
 CREATE INDEX IF NOT EXISTS idx_img_group ON image_index(group_id, id);
 CREATE INDEX IF NOT EXISTS idx_img_msg ON image_index(msg_id);
+
+CREATE TABLE IF NOT EXISTS sticker_sends (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    sticker  TEXT    NOT NULL,
+    ts       REAL    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sticker_sends_group ON sticker_sends(group_id, ts);
 """
 
 with _CONN:

@@ -17,6 +17,8 @@ class OneBotTransport:
         proactive=True,
         passive_reply=False,
         images=True,
+        send_image=True,
+        gif_images=True,
         max_text=1800,
     )
 
@@ -79,6 +81,21 @@ class OneBotTransport:
     def send(self, group_id: int | str, text: str, *, at_user: int | None = None,
              reply_to: str | None = None) -> dict[str, Any]:
         return onebot.send_group_msg(int(group_id), text, at_user=at_user)
+
+    def send_image(self, group_id: int | str, image_path: str, *,
+                   reply_to: str | None = None) -> dict[str, Any]:
+        import base64
+        from pathlib import Path
+
+        try:
+            data = Path(image_path).read_bytes()
+        except OSError as exc:
+            return {"status": "failed", "error": f"读取图片失败：{type(exc).__name__}"}
+        ref = "base64://" + base64.b64encode(data).decode("ascii")
+        res = onebot.send_group_image(int(group_id), ref)
+        if res.get("status") == "ok":
+            return {"status": "ok", "data": res.get("data")}
+        return {"status": "failed", "error": str(res.get("message") or res.get("wording") or "发送失败")}
 
     # ---------- 生命周期 ----------
     def start(self, callback) -> None:  # HTTP 服务由 main 统一启动

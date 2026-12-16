@@ -86,6 +86,12 @@ def send_group_msg(group_id: int, text: str, at_user: int | None = None) -> dict
     return api_call("send_group_msg", group_id=group_id, message=message)
 
 
+def send_group_image(group_id: int, file_ref: str) -> dict[str, Any]:
+    """发一条图片消息（表情包）；file_ref 用 base64:// 或 http(s) URL。"""
+    message = [{"type": "image", "data": {"file": file_ref}}]
+    return api_call("send_group_msg", group_id=group_id, message=message)
+
+
 class _Handler(BaseHTTPRequestHandler):
     callback: Callable[[dict[str, Any]], None] | None = None
     api_router: Callable[[str, dict, dict, str], tuple[int, dict]] | None = None

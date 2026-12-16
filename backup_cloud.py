@@ -35,7 +35,7 @@ def main() -> None:
 
     tgz = os.path.join(DEST, f"files-{ts}.tgz")
     with tarfile.open(tgz, "w:gz") as tar:
-        for name in ("files", "data/features.json", "data/tools.json"):
+        for name in ("files", "data/features.json", "data/tools.json", "data/stickers"):
             path = os.path.join(APP, name)
             if os.path.exists(path):
                 tar.add(path, arcname=name)

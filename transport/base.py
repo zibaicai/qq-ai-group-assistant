@@ -25,6 +25,8 @@ class Capabilities:
     proactive: bool = False       # 能主动发言（不依赖触发）
     passive_reply: bool = False   # 发送需要 msg_id
     images: bool = False          # 支持图片
+    send_image: bool = False      # 能发图片消息
+    gif_images: bool = False      # 能发 GIF 动图（表情）
     max_text: int = 1800          # 单条文本上限
 
 
@@ -66,6 +68,10 @@ class Transport(Protocol):
     def send(self, group_id: int, text: str, *, at_user: int | None = None,
              reply_to: str | None = None) -> dict[str, Any]:
         """发消息；返回 {status: ok|failed, ...}。"""
+
+    def send_image(self, group_id: int, image_path: str, *,
+                   reply_to: str | None = None) -> dict[str, Any]:
+        """发一张图片（表情）；返回 {status: ok|failed, ...}。"""
 
     def probe(self) -> dict[str, Any]:
         """健康探针。"""

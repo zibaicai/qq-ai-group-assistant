@@ -27,6 +27,7 @@ from store import user_aliases as user_alias_store
 from store import group_log as group_log_store
 from store import episodic as episodic_store
 from store import image_index as image_index_store
+from store import sticker_log as sticker_log_store
 from store import lexicon as lexicon_store
 from store.members import (
     ensure_member, upsert_members, get_member, resolve_member, display_name, split_name,
@@ -52,6 +53,7 @@ __all__ = [
     "group_log_store",
     "episodic_store",
     "image_index_store",
+    "sticker_log_store",
     "ensure_member", "upsert_members", "get_member", "resolve_member", "display_name", "split_name",
     "call_name", "observe_names", "name_stats_top", "note_name_use",
     "lexicon_store",

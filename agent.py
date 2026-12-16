@@ -13,6 +13,7 @@ import media
 import netx
 import persona
 import slots
+import stickers
 import store
 from tooling import app as toolapp
 from tooling.spec import ToolContext
@@ -245,13 +246,17 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
         calls = msg.get("tool_calls") or []
         if not calls:
             raw_content = (msg.get("content") or "").strip()
-            reply = raw_content or "（没有生成内容）"
+            raw_reply = raw_content or "（没有生成内容）"
             if not raw_content:
                 print(f"[empty] mode={mode} {_finish_diag(data, msg)}", flush=True)
             else:
-                print(f"[persona] mode={mode} reply_len={len(reply)} {_finish_diag(data, msg)}", flush=True)
-            store.add_message(group_id, 0, "assistant", "assistant", reply)
-            return reply
+                print(f"[persona] mode={mode} reply_len={len(raw_reply)} {_finish_diag(data, msg)}", flush=True)
+            clean_reply, sticker_tag = stickers.split_reply(raw_reply)
+            store_text = clean_reply or ("[表情]" if sticker_tag else raw_reply)
+            store.add_message(group_id, 0, "assistant", "assistant", store_text)
+            if sticker_tag and mode != persona.MODE_TASK:
+                return raw_reply
+            return clean_reply or store_text
 
         messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
         # 一旦要调工具就说明是正事：后续轮次切回认真模式，避免被短输出截断
@@ -286,8 +291,10 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
     except Exception as exc:  # noqa: BLE001
         reply = f"收尾阶段失败：{type(exc).__name__}: {exc}"
     reply = reply.strip()
-    store.add_message(group_id, 0, "assistant", "assistant", reply)
-    return reply
+    clean_reply = stickers.strip_markers(reply)
+    final_text = clean_reply or "……"
+    store.add_message(group_id, 0, "assistant", "assistant", final_text)
+    return final_text
 
 
 _PROACTIVE_HINT = {
@@ -329,4 +336,5 @@ def run_proactive(group_id: int, reason: str, recent: list[tuple[str, str]]) -> 
         print(f"[empty] proactive {_finish_diag(data, out_msg)}", flush=True)
     if not out or "PASS" in out.upper():
         return ""
+    out = stickers.strip_markers(out).strip()
     return out[:600]

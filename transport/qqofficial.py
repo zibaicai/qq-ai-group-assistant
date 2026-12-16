@@ -41,6 +41,8 @@ class QQOfficialTransport:
         proactive=True,
         passive_reply=True,
         images=True,
+        send_image=True,
+        gif_images=False,
         max_text=1500,
     )
 
@@ -340,6 +342,55 @@ class QQOfficialTransport:
         if r.get("status") == "ok":
             return {"status": "ok", "data": r.get("data")}
         return {"status": "failed", "error": r.get("error")}
+
+    def send_image(self, group_id: int | str, image_path: str, *,
+                   reply_to: str | None = None) -> dict[str, Any]:
+        """官方通道：先上传图片拿 file_info，再发 msg_type=7（仅 png/jpg）。"""
+        import base64
+        from pathlib import Path
+
+        openid = str(group_id)
+        if isinstance(group_id, int):
+            openid = self._group_by_id.get(group_id, "")
+        if not openid:
+            return {"status": "failed", "error": "未知的 group_openid"}
+        path = Path(image_path)
+        ext = path.suffix.lower()
+        if ext not in (".png", ".jpg", ".jpeg"):
+            return {"status": "failed",
+                    "error": f"官方通道图片仅支持 png/jpg（当前 {ext or '未知'}）"}
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            return {"status": "failed", "error": f"读取图片失败：{type(exc).__name__}"}
+        if len(data) > 5 * 1024 * 1024:
+            return {"status": "failed", "error": "图片超过 5MB，暂不支持"}
+        c2c = openid.startswith("c2c:")
+        target = openid[4:] if c2c else openid
+        upload_path = (f"/v2/users/{target}/files" if c2c
+                       else f"/v2/groups/{target}/files")
+        upload = self._api("POST", upload_path, {
+            "file_type": 1,
+            "file_name": path.name,
+            "file_data": base64.b64encode(data).decode("ascii"),
+        }, timeout=30)
+        if upload.get("status") != "ok":
+            return {"status": "failed", "error": upload.get("error") or "上传失败"}
+        file_info = (upload.get("data") or {}).get("file_info")
+        if not file_info:
+            return {"status": "failed", "error": "上传失败：没有 file_info"}
+        body: dict[str, Any] = {"msg_type": 7, "media": {"file_info": file_info}}
+        if reply_to:
+            body["msg_id"] = reply_to
+            with self._token_lock:
+                self._msg_seq += 1
+                body["msg_seq"] = self._msg_seq
+        msg_path = (f"/v2/users/{target}/messages" if c2c
+                    else f"/v2/groups/{target}/messages")
+        r = self._api("POST", msg_path, body)
+        if r.get("status") == "ok":
+            return {"status": "ok", "data": r.get("data")}
+        return {"status": "failed", "error": r.get("error") or "发送失败"}
 
     # ---------- 健康 ----------
     def probe(self) -> dict[str, Any]:
