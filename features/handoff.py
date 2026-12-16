@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import config
+import feature_api
 import transport
 
 _LOCK = threading.Lock()
@@ -88,8 +89,6 @@ def observe(ev) -> None:
 
 def _observe(ev) -> None:
     if getattr(transport, "active_name", lambda: "")() != "qqofficial":
-        return
-    if not getattr(config, "HANDOFF_ENABLED", True):
         return
     group_key = getattr(ev, "group_key", "") or ""
     if not group_key:
@@ -180,3 +179,11 @@ def _fire(group_key: str) -> None:
         print(f"[handoff] 发送失败: {type(exc).__name__}: {exc}", flush=True)
     else:
         print(f"[handoff] 已发送兜底提示 group={group_key}", flush=True)
+
+def _on_after_parse(*, event=None, **_kw) -> None:
+    if event is not None:
+        observe(event)
+
+
+def register() -> None:
+    feature_api.register_hook("after_parse", _on_after_parse, feature="handoff", priority=50)

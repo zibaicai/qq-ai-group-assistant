@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 import config
+import feature_api
 import store
 from tooling.spec import ToolContext, tool
 
@@ -164,12 +165,9 @@ def recall_memory(args: dict[str, Any], ctx: ToolContext) -> str:
         lines += [f"- {r['text']}" for r in related[:4]]
     if about:
         try:
-            lessons = store.episodic_store.lesson_search(ctx.group_id, about, 3)
+            lines += feature_api.collect("memory_recall", ctx, about)
         except Exception:  # noqa: BLE001
-            lessons = []
-        if lessons:
-            lines.append("教训：")
-            lines += [f"- {r['text']}" for r in lessons]
+            pass
     return "\n".join(lines)
 
 
@@ -261,48 +259,8 @@ def set_bot_alias(args: dict[str, Any], ctx: ToolContext) -> str:
             return "太长了，短一点。"
         return "这个称呼不行，换一个。"
     try:
-        import milestones
-        milestones.note_alias(ctx.group_id, alias)
+        feature_api.emit("bot_alias_set", group_id=ctx.group_id, alias=alias,
+                         user_id=ctx.user_id)
     except Exception:  # noqa: BLE001
         pass
     return f"行，那你叫我{alias}。"
-
-
-@tool(
-    name="record_correction",
-    description=(
-        "自己发现说错/想错时，记下这次纠正和教训。"
-        "只在你自己想清楚确实错了之后才调用——别人说你不对不代表你一定错。"
-        "教训会被记住并用在以后；认一次就够，不用反复道歉。"
-    ),
-    parameters={
-        "type": "object",
-        "properties": {
-            "before": {"type": "string", "description": "原来的错误想法或说法"},
-            "after": {"type": "string", "description": "改成的想法或说法"},
-            "reason": {"type": "string", "description": "为什么不对（证据、道理）"},
-            "lesson": {"type": "string", "description": "可选：第一人称的一句教训"},
-        },
-        "required": ["before", "after", "reason"],
-    },
-    timeout=8,
-    max_chars=400,
-)
-def record_correction(args: dict[str, Any], ctx: ToolContext) -> str:
-    before = str(args.get("before") or "").strip()
-    after = str(args.get("after") or "").strip()
-    reason = str(args.get("reason") or "").strip()
-    lesson = str(args.get("lesson") or "").strip()
-    if not (before and after and reason):
-        return "先把错在哪、改什么、为什么说清楚。"
-    if not lesson:
-        lesson = f"以前以为{before}，其实不对：{reason}。以后注意。"
-    try:
-        store.episodic_store.correction_add(
-            ctx.group_id, before, after, reason, lesson,
-            corrected_by=ctx.user_id, status="accepted",
-        )
-    except Exception as exc:  # noqa: BLE001
-        return f"没记下来：{type(exc).__name__}"
-    reviewer = ctx.nick or str(ctx.user_id)
-    return f"明白了。这条我记下了（{reviewer}提醒的）。"

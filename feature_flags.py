@@ -1,6 +1,8 @@
-"""功能开关：data/features.json 热读，默认全开。
+"""功能开关：data/features.json 热读。
 
 用途：临时关掉某个功能（注入块/工具/链路），不用改代码、不用重启下一轮生效。
+外置功能模块（features/）统一用同名开关：stickers / image_memory / diary /
+milestones / lessons / handoff。
 """
 from __future__ import annotations
 
@@ -8,6 +10,7 @@ import json
 import time
 from typing import Any
 
+import config
 from config import DATA_DIR
 
 _PATH = DATA_DIR / "features.json"
@@ -19,7 +22,14 @@ DEFAULTS: dict[str, Any] = {
     "member_card": True,
     "lexicon": True,
     "proactive": True,
-    "groups": {},          # {"100000": {"lexicon": false}}
+    # 外置功能模块；默认值沿用旧 env 开关，features.json 可覆盖
+    "stickers": bool(config.STICKER_ENABLED),
+    "image_memory": True,
+    "diary": True,
+    "milestones": True,
+    "lessons": True,
+    "handoff": bool(config.HANDOFF_ENABLED),
+    "groups": {},          # {"100000": {"lexicon": false, "stickers": false}}
     "tools": {},           # {"member_info": false}
 }
 

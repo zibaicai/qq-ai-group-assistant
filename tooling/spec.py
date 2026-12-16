@@ -55,6 +55,7 @@ class ToolSpec:
     return_direct: bool = False         # 结果可直接作为最终回答
     version: str = "1"
     enabled: bool = True
+    feature: str = ""        # 所属外置功能模块（features/ 名）；空=核心工具
 
     def openai_schema(self) -> dict[str, Any]:
         return {

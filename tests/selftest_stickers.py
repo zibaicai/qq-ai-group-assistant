@@ -9,8 +9,8 @@ from pathlib import Path
 
 import caps
 import config
-import stickers
 import store
+from features.stickers import library as stickers
 
 GID = 888_093
 UID = 20093
@@ -149,7 +149,7 @@ def main() -> None:
     print("  ok")
 
     print("== 6. 管理工具权限 ==")
-    from tooling.tools import sticker_admin as admin_tool
+    from features.stickers import tool as admin_tool
     from tooling.spec import ToolContext
     ctx = ToolContext(group_id=GID, user_id=OWNER, nick="主人")
     old_master = config.STICKERS_MASTER
@@ -238,7 +238,7 @@ def main() -> None:
     old_current = main.transport.current
     old_run = main.agent.run_agent
     main.transport.current = lambda: fake
-    main.agent.run_agent = lambda *a, **k: "行吧 [[表情:被问住]]"
+    main.agent.run_agent = lambda *a, **k: main.agent.AgentReply("行吧 [[表情:被问住]]", "casual")
     try:
         main._pending[GID2] = [("G", UID, "小明", "在吗", [], None, "MID")]
         main._flush(GID2)

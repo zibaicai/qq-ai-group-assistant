@@ -100,3 +100,9 @@ def render(group_id: int, limit: int = 5) -> list[str]:
         if line not in out:
             out.append(line)
     return out
+
+def render_block(ctx) -> str | None:
+    lines = render(ctx.group_id, 5)
+    if not lines:
+        return None
+    return "【我的经历】\n" + "\n".join(f"- {x}" for x in lines)

@@ -13,6 +13,8 @@ import time
 from pathlib import Path
 from typing import Any, Iterable
 
+import feature_flags
+
 from .spec import ToolSpec
 
 
@@ -71,6 +73,12 @@ class Registry:
             self._switches_mtime = st.st_mtime
 
     def is_enabled(self, spec: ToolSpec) -> bool:
+        if getattr(spec, "feature", ""):
+            try:
+                if not feature_flags.enabled(spec.feature):
+                    return False
+            except Exception:  # noqa: BLE001
+                pass
         self.refresh()
         sw = self._switches.get(spec.name) or {}
         if "enabled" in sw:

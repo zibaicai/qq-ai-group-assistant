@@ -31,22 +31,42 @@ Zero third-party dependencies.
 ## 架构
 
 ```
-transport/           传输层：Event / Capabilities / Transport 协议
+transport/           平台接入：Event / Capabilities / Transport 协议
   onebot.py            OneBot 11（本地协议端，能力最全）
   qqofficial.py        QQ 官方机器人（WebSocket 出站，需 AppID/Secret）
      │  统一 Event（platform / group / user / text / images / reply_to）
      ▼
-main.py              事件调度、合并窗口、限流、健康检查
+main.py              事件调度、合并窗口、限流、健康检查（只组装，不含功能细节）
      │
      ├── identity.py     外部 ID → 内部 uid（QQ 号直通 / openid 代理键）
-     ├── agent.py        DeepSeek 调用 + 工具循环
+     ├── agent.py        模型 + 工具循环（返回 AgentReply，由 main 后处理）
+     ├── feature_api.py  功能扩展点：块/工具注册、事件钩子、回复处理
+     ├── feature_flags.py 功能开关 data/features.json（可按群覆盖）
+     ├── features/       外置功能模块
+     │     stickers/       表情包（图库/闸门/管理/同步/回复处理）
+     │     episodic/       日记 / 里程碑 / 教训
+     │     image_memory/   看图、图片索引、自动带图
+     │     handoff.py      云端兜底
+     ├── llm.py          统一模型调用（agent / 功能模块共用）
      ├── slots.py        上下文插槽（带顺序、预算、必需性）
-     ├── blocks.py       注入块（规则/人设/群情/事实/称呼/梗/关系/模式）
-     ├── store/          SQLite：消息、事实、核心记忆、关系、成员、梗、身份
-     ├── tooling/        工具注册表（搜索、记忆、群情、文件、看图）
+     ├── blocks.py       核心注入块（功能块由模块自己注册）
+     ├── store/          SQLite：消息、事实、核心记忆、关系、成员、梗、身份、情景/图片/表情表
+     ├── tooling/        工具运行时（核心工具；功能工具由模块注册）
      ├── tests/          自检（python run_tests.py）
      └── scripts/        Windows 启动 / 守护脚本
 ```
+
+### 外置功能模块
+
+功能代码放在 `features/<name>/`，通过 `feature_api` 注册：
+
+- 注入块：`feature_api.register_block(..., feature="name")`
+- 工具：`feature_api.register_tool(spec, feature="name")`
+- 事件钩子：`after_parse / on_message / on_trigger / reply / startup / tick / daily`
+- 记忆扩展：`feature_api.register_provider("memory_recall", ...)`
+- 开关：`features.json` 里同名键（`stickers / image_memory / diary / milestones / lessons / handoff`），支持 `groups` 按群覆盖
+
+功能模块**不允许** import `agent`、`blocks`、`main` 或 `tooling`（`tooling.spec` 除外），核心也不 import 具体功能模块；由 `lint_imports.py` 默认拒绝检查。
 
 ## 快速开始
 
@@ -174,12 +194,12 @@ Windows 的启动/守护脚本在 `scripts/`：`start.bat`、`stop.bat`、`resta
 ## 测试
 
 ```bash
-python run_tests.py          # 运行 tests/ 下全部自检
+python run_tests.py          # 运行 tests/ 下全部自检（最后自动跑架构检查）
 python run_tests.py images   # 只跑某个（对应 tests/selftest_images.py）
-python lint_imports.py       # 分层依赖检查
+python lint_imports.py       # 单独运行分层 / 功能模块架构检查
 ```
 
-24 个自检文件在 `tests/` 下，覆盖人格判定、插槽、记忆、检索、链接、称呼、认领、双通道解析、表情包与导入方向。
+26 个自检文件在 `tests/` 下，覆盖人格判定、插槽、记忆、检索、链接、称呼、认领、双通道解析、表情包、功能钩子、架构与导入方向。
 
 ## 路线图
 

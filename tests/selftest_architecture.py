@@ -1,0 +1,69 @@
+"""架构自检：功能注册、块/工具装配、分层规则。不联网。"""
+from __future__ import annotations
+
+
+def main() -> None:
+    import agent  # 触发核心块注册 + 功能模块加载 + 工具装配
+    import feature_api
+    import feature_flags
+    import lint_imports
+    import slots
+    from tooling import app
+
+    print("== 1. 功能模块与加载器 ==")
+    feature_api.ensure_loaded()
+    from features import episodic, handoff, image_memory, stickers
+    for mod in (stickers, episodic, image_memory, handoff):
+        assert callable(getattr(mod, "register", None)), mod
+    print("  ok")
+
+    print("== 2. 功能开关默认项 ==")
+    for key in ("stickers", "image_memory", "diary", "milestones", "lessons", "handoff"):
+        assert key in feature_flags.DEFAULTS, key
+    print("  ok")
+
+    print("== 3. 注入块装配（含功能块）==")
+    keys = [b.key for b in slots.blocks()]
+    for key in ("milestones", "lessons", "diary", "recent_images", "stickers", "reflection"):
+        assert key in keys, (key, keys)
+    print("  ok")
+
+    print("== 4. 工具装配（含功能工具）==")
+    names = {row["name"] for row in app.registry.summary()}
+    for name in ("sticker_admin", "view_image", "record_correction"):
+        assert name in names, (name, names)
+    print("  ok")
+
+    print("== 5. 分层/功能模块架构检查 ==")
+    assert lint_imports.main() == 0
+    print("== 6. 功能开关能隐藏块和工具 ==")
+    import json
+    import tempfile
+    from pathlib import Path
+
+    old_path = feature_flags._PATH
+    old_cache = dict(feature_flags._CACHE)
+    tmp = Path(tempfile.mkdtemp()) / "features.json"
+    tmp.write_text(json.dumps({"stickers": False, "image_memory": False, "lessons": False}),
+                   encoding="utf-8")
+    feature_flags._PATH = tmp
+    feature_flags._CACHE.update({"mtime": -1.0, "data": {}})
+    try:
+        ctx = slots.TurnContext(group_id=123)
+        block = next(b for b in slots.blocks() if b.key == "stickers")
+        assert block.render(ctx) is None, "stickers 关闭后块仍在"
+        for name in ("sticker_admin", "view_image", "record_correction"):
+            spec = app.registry.get(name)
+            assert spec is not None and not app.registry.is_enabled(spec), name
+        assert app.registry.is_enabled(app.registry.get("remember"))
+    finally:
+        feature_flags._PATH = old_path
+        feature_flags._CACHE.clear()
+        feature_flags._CACHE.update(old_cache)
+    print("  ok")
+
+    print("\n自检通过。")
+
+
+if __name__ == "__main__":
+    main()

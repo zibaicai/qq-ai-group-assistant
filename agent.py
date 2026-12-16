@@ -4,19 +4,27 @@ from __future__ import annotations
 import json
 import time
 import urllib.error
-import urllib.request
+from dataclasses import dataclass
 from typing import Any
 
-import blocks  # noqa: F401  注册标准注入块
+import blocks  # noqa: F401  注册核心注入块（并加载功能模块）
 import config
+import llm
 import media
-import netx
 import persona
 import slots
-import stickers
 import store
 from tooling import app as toolapp
 from tooling.spec import ToolContext
+
+
+@dataclass
+class AgentReply:
+    """模型最终输出；历史由调用方在功能后处理之后写入。"""
+
+    text: str
+    mode: str
+    store_history: bool = True
 
 # ---------- 上下文 ----------
 
@@ -181,24 +189,8 @@ def _finish_diag(data: dict[str, Any], msg: dict[str, Any]) -> str:
     return " ".join(parts)
 
 
-def _post_chat(payload: dict[str, Any]) -> dict[str, Any]:
-    if not config.DEEPSEEK_API_KEY:
-        raise RuntimeError("未配置 DEEPSEEK_API_KEY（见 .env.example）")
-    req = urllib.request.Request(
-        config.DEEPSEEK_BASE_URL + "/chat/completions",
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {config.DEEPSEEK_API_KEY}",
-        },
-        method="POST",
-    )
-    with netx.open_url(req, timeout=120) as resp:
-        return json.loads(resp.read().decode("utf-8", "replace"))
-
-
 def run_agent(group_id: int, user_id: int, nick: str, text: str,
-              images: list[str] | None = None) -> str:
+              images: list[str] | None = None) -> AgentReply:
     """处理一条（或合并后的）消息，返回要发到群里的文本。"""
     images = images or []
     stored = text or (f"[图片×{len(images)}]" if images else "")
@@ -235,12 +227,12 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
             "max_tokens": params["max_tokens"],
         }
         try:
-            data = _post_chat(payload)
+            data = llm.chat(payload)
         except urllib.error.HTTPError as exc:
             body = exc.read().decode("utf-8", "replace")[:300]
-            return f"模型调用失败（HTTP {exc.code}）：{body}"
+            return AgentReply(f"模型调用失败（HTTP {exc.code}）：{body}", mode, store_history=False)
         except Exception as exc:  # noqa: BLE001
-            return f"模型调用失败：{type(exc).__name__}: {exc}"
+            return AgentReply(f"模型调用失败：{type(exc).__name__}: {exc}", mode, store_history=False)
 
         msg = (data.get("choices") or [{}])[0].get("message") or {}
         calls = msg.get("tool_calls") or []
@@ -251,12 +243,7 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
                 print(f"[empty] mode={mode} {_finish_diag(data, msg)}", flush=True)
             else:
                 print(f"[persona] mode={mode} reply_len={len(raw_reply)} {_finish_diag(data, msg)}", flush=True)
-            clean_reply, sticker_tag = stickers.split_reply(raw_reply)
-            store_text = clean_reply or ("[表情]" if sticker_tag else raw_reply)
-            store.add_message(group_id, 0, "assistant", "assistant", store_text)
-            if sticker_tag and mode != persona.MODE_TASK:
-                return raw_reply
-            return clean_reply or store_text
+            return AgentReply(raw_reply, mode)
 
         messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
         # 一旦要调工具就说明是正事：后续轮次切回认真模式，避免被短输出截断
@@ -278,7 +265,7 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
     # 工具轮数用尽，强制收口
     messages.append({"role": "user", "content": "（工具调用轮数已达上限，请直接给出结论，不要再调用工具。）"})
     try:
-        data = _post_chat({
+        data = llm.chat({
             "model": config.DEEPSEEK_MODEL,
             "messages": messages,
             "temperature": 0.3,
@@ -291,10 +278,7 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
     except Exception as exc:  # noqa: BLE001
         reply = f"收尾阶段失败：{type(exc).__name__}: {exc}"
     reply = reply.strip()
-    clean_reply = stickers.strip_markers(reply)
-    final_text = clean_reply or "……"
-    store.add_message(group_id, 0, "assistant", "assistant", final_text)
-    return final_text
+    return AgentReply(reply or "……", mode)
 
 
 _PROACTIVE_HINT = {
@@ -319,7 +303,7 @@ def run_proactive(group_id: int, reason: str, recent: list[tuple[str, str]]) -> 
         "否则只输出 [PASS]，不要输出任何解释。"
     )
     try:
-        data = _post_chat({
+        data = llm.chat({
             "model": config.DEEPSEEK_MODEL,
             "messages": [
                 {"role": "system", "content": config.SYSTEM_RULES},
@@ -336,5 +320,4 @@ def run_proactive(group_id: int, reason: str, recent: list[tuple[str, str]]) -> 
         print(f"[empty] proactive {_finish_diag(data, out_msg)}", flush=True)
     if not out or "PASS" in out.upper():
         return ""
-    out = stickers.strip_markers(out).strip()
     return out[:600]

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import time
 
-import milestones
 import store
+from features.episodic import milestones
 
 GID = 888_081
 UID_A = 10001
@@ -58,7 +58,7 @@ def main() -> None:
     print("  ok")
 
     print("== 4. due_date 边界 ==")
-    import diary
+    from features.episodic import diary
     t1 = time.mktime(time.strptime("2026-12-15 23:54", "%Y-%m-%d %H:%M"))
     t2 = time.mktime(time.strptime("2026-12-15 23:56", "%Y-%m-%d %H:%M"))
     assert diary.due_date(t1) == "2026-12-14", diary.due_date(t1)
@@ -111,7 +111,7 @@ def main() -> None:
     print("  四个块都在")
 
     print("== 8. 工具 ==")
-    from tooling.tools import memory as mtools
+    from features.episodic import lessons as mtools
     from tooling.spec import ToolContext
     ctx = ToolContext(group_id=GID, user_id=OWNER, nick="老哥")
     r = mtools.record_correction.handler(

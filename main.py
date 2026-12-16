@@ -21,24 +21,19 @@ for _stream in (sys.stdout, sys.stderr):
 
 import agent
 import alerts
-import caps
 import config
-import diary
-import handoff
+import feature_api
 import health
 import identity
-import milestones
 import onebot
 import proactive
 import roster
 import safety
 import search
 import social as socialmod
-import stickers
 import store
 import sync
 import transport
-import vision
 from tooling import app as toolapp
 from transport.onebot import OneBotTransport
 
@@ -131,11 +126,22 @@ def _flush(group_id: int) -> None:
                 images = images + [u for u in imgs if u not in images]
         images = images[:3]
         log(f"group={group_id} user={nick}({uid}) 处理 {len(batch)} 条，图片 {len(images)} 张")
-        raw_reply = agent.run_agent(int(group_id), int(uid), nick, text, images)
-        clean_reply, sticker_tag = stickers.split_reply(raw_reply)
-        reply, banned = safety.sanitize_reply(clean_reply)
+        result = agent.run_agent(int(group_id), int(uid), nick, text, images)
+        reply_ctx = feature_api.ReplyContext(
+            group_id=int(group_id), group_key=group_key, user_id=int(uid),
+            nick=nick, mode=result.mode, text=text, reply_to=reply_to,
+        )
+        outcome = feature_api.process_reply(reply_ctx, result.text)
+        reply, banned = safety.sanitize_reply(outcome.text)
         if banned:
             log(f"回复含禁用称谓已清理: {banned}")
+        history_text = (outcome.history_text or reply or
+                        ("[表情]" if outcome.actions else "")).strip()
+        if result.store_history and history_text:
+            try:
+                store.add_message(int(group_id), 0, "assistant", "assistant", history_text)
+            except Exception:  # noqa: BLE001
+                pass
         at = at_target
         text_sent = False
         if reply.strip():
@@ -155,55 +161,40 @@ def _flush(group_id: int) -> None:
                     store.group_log_store.add(int(group_id), 0, "assistant", "assistant", reply)
                 except Exception:  # noqa: BLE001
                     pass
-        # 表情包：只走标签快路；任务模式在 agent 已剥离；这里再按闸门校验
-        sticker = None
-        if sticker_tag and config.STICKER_ENABLED:
-            if not caps.has("send_image", default=True):
-                log(f"表情包未发送：{sticker_tag} -> 当前通道不支持发图")
-            else:
-                entry, why = stickers.choose(sticker_tag, int(group_id))
-                if entry:
-                    ok, why2 = stickers.gate(int(group_id), entry)
-                    if ok:
-                        sticker = entry
-                    else:
-                        log(f"表情包闸门：{sticker_tag} -> {why2}")
-                else:
-                    log(f"表情包未发送：{sticker_tag} -> {why}")
-        if sticker is not None:
-            resp2 = transport.current().send_image(
-                group_key, stickers.entry_path(sticker), reply_to=reply_to
-            )
+        action_sent = False
+        for action in outcome.actions:
+            if action.kind != "image":
+                log(f"未知附加动作：{action.kind}")
+                continue
+            try:
+                resp2 = transport.current().send_image(
+                    group_key, action.path, reply_to=reply_to
+                )
+            except Exception as exc:  # noqa: BLE001
+                log(f"附加动作异常：{type(exc).__name__}: {exc}")
+                continue
             if resp2.get("status") == "failed":
-                log(f"表情发送失败：{resp2.get('error')}")
-            else:
-                stickers.record_send(int(group_id), sticker)
-                log(f"表情已发送：{sticker.get('id')}（{sticker_tag}）")
+                log(f"附加动作发送失败（{action.kind}）：{resp2.get('error')}")
+                continue
+            action_sent = True
+            if action.on_sent is not None:
+                try:
+                    action.on_sent()
+                except Exception as exc:  # noqa: BLE001
+                    log(f"附加动作回调异常：{type(exc).__name__}: {exc}")
+            if action.log_text:
                 try:
                     store.group_log_store.add(
                         int(group_id), 0, "assistant", "assistant",
-                        f"[表情包:{sticker_tag}]", kind="sticker",
+                        action.log_text, kind=action.log_kind or "text",
                     )
                 except Exception:  # noqa: BLE001
                     pass
-                if not text_sent:
-                    _handled += 1
-                    onebot.set_health(handled=_handled)
-        elif not text_sent:
-            log(f"回复为空且表情未发送（tag={sticker_tag!r}），发送兜底文字")
-            fallback = "表情这次没发出来，回头补。" if sticker_tag else "嗯。"
-            resp3 = transport.current().send(
-                group_key, fallback, at_user=at, reply_to=reply_to
-            )
-            if resp3.get("status") == "failed":
-                log(f"兜底文字发送失败：{resp3.get('error')}")
-            else:
-                _handled += 1
-                onebot.set_health(handled=_handled)
-                try:
-                    store.group_log_store.add(int(group_id), 0, "assistant", "assistant", fallback)
-                except Exception:  # noqa: BLE001
-                    pass
+        if action_sent and not text_sent:
+            _handled += 1
+            onebot.set_health(handled=_handled)
+        if not text_sent and not action_sent:
+            log("回复为空且没有可发送内容")
     except Exception:  # noqa: BLE001
         log("处理异常：\n" + traceback.format_exc())
     finally:
@@ -215,7 +206,7 @@ def on_event(raw_event: dict[str, Any]) -> None:
         ev = transport.current().parse(raw_event)
         if ev is None:
             return
-        handoff.observe(ev)
+        feature_api.emit("after_parse", event=ev, raw_event=raw_event, group_id=ev.group_id)
         text, at_me, images = ev.text, ev.at_me, ev.images
         if not at_me and text:
             text, mentioned = _strip_text_mention(text)
@@ -247,12 +238,7 @@ def on_event(raw_event: dict[str, Any]) -> None:
                 text or (f"[图片×{len(images)}]" if images else ""),
                 kind=("image" if images else "text"),
             )
-            if log_id and images:
-                for _url in images[:6]:
-                    store.image_index_store.add(
-                        group_id, log_id, user_id, nick, _url,
-                        kind="image",
-                    )
+
         except Exception as exc:  # noqa: BLE001
             log(f"群聊日志写入异常：{type(exc).__name__}")
 
@@ -272,11 +258,10 @@ def on_event(raw_event: dict[str, Any]) -> None:
             log(f"别名采集异常：{type(exc).__name__}")
 
         # 梗采集：只在出现"引号词/被解释的词"时写库
+        found: list = []
         try:
             if text:
                 found = store.lexicon_store.observe(group_id, text, user_id)
-                if found:
-                    milestones.note_meme(group_id, found)
         except Exception as exc:  # noqa: BLE001
             log(f"梗采集异常：{type(exc).__name__}")
 
@@ -308,15 +293,15 @@ def on_event(raw_event: dict[str, Any]) -> None:
             except Exception as exc:  # noqa: BLE001
                 log(f"别称判断异常：{type(exc).__name__}")
 
-        # 里程碑：加入群 / 第一次被 @ / 被夸 / 被骂 / 图片 / 被叫名字…
-        try:
-            milestones.observe_message(
-                group_id, user_id, nick, text, at_me, images,
-                is_owner=store.address_store.is_owner_uid(user_id),
-                source_id=log_id or None,
-            )
-        except Exception as exc:  # noqa: BLE001
-            log(f"里程碑判断异常：{type(exc).__name__}")
+        # 功能模块：里程碑、图片索引等（按 features.json 开关）
+        feature_api.emit(
+            "on_message",
+            group_id=group_id, user_id=user_id, nick=nick, text=text,
+            at_me=at_me, images=images,
+            is_owner=store.address_store.is_owner_uid(user_id),
+            source_id=log_id or None, log_id=log_id,
+            lexicon_found=found, now=time.time(), event=ev,
+        )
 
         if not (at_me or prefixed):
             # 没被叫到：只考虑主动发言
@@ -331,14 +316,12 @@ def on_event(raw_event: dict[str, Any]) -> None:
             return
         _cooldown[(group_id, user_id)] = now
 
-        # 90 秒内同一人发过唯一单图、随后明确问图 → 自动带图
-        if not images:
-            try:
-                url = vision.auto_attach(group_id, user_id, text, now=now)
-                if url:
-                    images = [url]
-            except Exception as exc:  # noqa: BLE001
-                log(f"自动带图异常：{type(exc).__name__}")
+        # 功能模块：触发前补充（如 90 秒内唯一单图自动带图）
+        feature_api.emit(
+            "on_trigger",
+            group_id=group_id, user_id=user_id, nick=nick, text=text,
+            images=images, at_me=at_me, now=now, log_id=log_id, event=ev,
+        )
 
         with _state_guard:
             _pending.setdefault(group_id, []).append((ev.group_key, user_id, nick, text, images, at_target, ev.reply_to))
@@ -461,21 +444,7 @@ def _maybe_daily_decay() -> None:
             log(f"群聊日志清理：{n} 条")
     except Exception as exc:  # noqa: BLE001
         log(f"群聊日志清理失败：{type(exc).__name__}")
-    try:
-        n = store.image_index_store.cleanup_expired()
-        if n:
-            log(f"图片caption过期清理：{n} 条")
-        m = store.image_index_store.cleanup_orphans_all()
-        if m:
-            log(f"图片索引孤儿清理：{m} 条")
-    except Exception as exc:  # noqa: BLE001
-        log(f"图片索引清理失败：{type(exc).__name__}")
-    try:
-        n = store.sticker_log_store.cleanup()
-        if n:
-            log(f"表情发送记录清理：{n} 条")
-    except Exception as exc:  # noqa: BLE001
-        log(f"表情发送记录清理失败：{type(exc).__name__}")
+    feature_api.emit("daily")
 
 
 def _health_loop() -> None:
@@ -489,9 +458,7 @@ def _health_loop() -> None:
     while True:
         try:
             _maybe_daily_decay()
-            diary.maybe_write_async()
-            vision.maybe_evict_async()
-            stickers.sync_from_master_async()
+            feature_api.emit("tick")
             # 按当前传输层探测真实在线（OneBot 看 online 字段；官方看是否 READY）
             probe = transport.current().probe()
             now = time.time()
@@ -537,6 +504,7 @@ def _health_loop() -> None:
 
 
 def main() -> None:
+    feature_api.ensure_loaded()
     PID_FILE.write_text(str(__import__("os").getpid()), encoding="utf-8")
     log("qq-assistant 启动")
     log(f"模型={config.DEEPSEEK_MODEL}  上下文预算={config.CONTEXT_CHAR_BUDGET} 字符")
@@ -569,9 +537,9 @@ def main() -> None:
 
     threading.Thread(target=_health_loop, daemon=True).start()
     try:
-        stickers.sync_from_master_async()
+        feature_api.emit("startup")
     except Exception as exc:  # noqa: BLE001
-        log(f"表情库同步启动失败：{type(exc).__name__}")
+        log(f"功能启动失败：{type(exc).__name__}")
     atexit.register(lambda: PID_FILE.unlink(missing_ok=True))
     log(f"事件监听：http://{config.LISTEN_HOST}:{config.LISTEN_PORT}/onebot")
     log(f"健康检查：http://{config.LISTEN_HOST}:{config.LISTEN_PORT}/health")

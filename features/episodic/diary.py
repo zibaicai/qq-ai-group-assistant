@@ -5,8 +5,8 @@ import re
 import threading
 import time
 
-import agent
 import config
+import llm
 import store
 from store import episodic, group_log
 
@@ -75,7 +75,7 @@ def generate(group_id: int, date: str, now: float | None = None) -> bool:
         "temperature": 0.8,
         "max_tokens": 600,
     }
-    data = agent._post_chat(payload)
+    data = llm.chat(payload)
     text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     text = text.strip()
     if not text:
@@ -126,3 +126,14 @@ def maybe_write_async() -> None:
 
 def _stats_dict(group_id: int) -> dict[str, int]:
     return episodic.diary_stats(group_id)
+
+def render_block(ctx) -> str | None:
+    """最近日记：只用于自己回想，不外发。"""
+    try:
+        rows = episodic.recent_diaries(ctx.group_id, 2)
+    except Exception:  # noqa: BLE001
+        rows = []
+    if not rows:
+        return None
+    lines = [f"- {r['date']}：{r['text'][:220]}" for r in rows]
+    return "【最近日记】（只用于自己回想，不要念给别人）\n" + "\n".join(lines)

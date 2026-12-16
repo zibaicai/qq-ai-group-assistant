@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import config
+import feature_api
 from tooling.registry import Registry
 from tooling.runner import ToolRunner
 from tooling.tools import SPECS
@@ -20,8 +21,10 @@ def _deps() -> set[str]:
 
 
 def build() -> tuple[Registry, ToolRunner]:
+    feature_api.ensure_loaded()
     reg = Registry(config_path=config.DATA_DIR / "tools.json", deps=_deps())
     reg.register_all(SPECS)
+    reg.register_all(feature_api.tools())
 
     def _log(msg: str) -> None:
         import time as _t

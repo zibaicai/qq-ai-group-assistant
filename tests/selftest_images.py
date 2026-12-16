@@ -4,8 +4,8 @@ from __future__ import annotations
 import time
 
 import config
-import imagecache
 import store
+from features.image_memory import cache as imagecache
 
 GID = 888_082
 UID = 20001
@@ -78,7 +78,7 @@ def main() -> None:
     clean()
     mid = gl.add(GID, UID, "小明", "user", "[图片×1]", kind="image", now=NOW)
     iid = ii.add(GID, mid, UID, "小明", "https://example.com/d.jpg", now=NOW)
-    import vision
+    from features.image_memory import vision
     calls = {"fetch": 0, "caption": 0}
 
     def fake_fetch(url):
@@ -122,7 +122,7 @@ def main() -> None:
     print("  ok")
 
     print("== 9. 工具与限频 ==")
-    from tooling.tools import images as itools
+    from features.image_memory import tool as itools
     from tooling.spec import ToolContext
     ctx = ToolContext(group_id=GID, user_id=UID, nick="小明")
     vision.reset_rate()

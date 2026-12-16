@@ -5,7 +5,7 @@ import time
 from types import SimpleNamespace
 
 import config
-import handoff
+from features import handoff
 import transport
 
 

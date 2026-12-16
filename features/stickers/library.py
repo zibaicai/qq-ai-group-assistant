@@ -236,8 +236,6 @@ def _variants(tag: str, alias_map: dict[str, str] | None = None,
 
 
 def choose(tag: str, group_id: int, now: float | None = None) -> tuple[dict[str, Any] | None, str]:
-    if not config.STICKER_ENABLED:
-        return None, "表情包功能未开启"
     stamp = time.time() if now is None else now
     variants = _variants(tag)
     matches = [e for e in available() if e["_tags"] & variants]

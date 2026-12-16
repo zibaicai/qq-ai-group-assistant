@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import vision
+from . import vision
 from tooling.spec import ToolContext, tool
 
 

@@ -45,8 +45,13 @@ def main() -> int:
         proc = subprocess.run([sys.executable, "-u", str(f)], cwd=str(ROOT), env=env)
         if proc.returncode != 0:
             failed.append(f.name)
+    print("=== lint_imports.py ===")
+    proc = subprocess.run([sys.executable, "-u", str(ROOT / "lint_imports.py")],
+                          cwd=str(ROOT), env=env)
+    if proc.returncode != 0:
+        failed.append("lint_imports.py")
     print()
-    print(f"共 {len(files)} 个，失败 {len(failed)} 个")
+    print(f"共 {len(files)} 个自检 + 架构检查，失败 {len(failed)} 项")
     for name in failed:
         print("  FAIL", name)
     return 1 if failed else 0

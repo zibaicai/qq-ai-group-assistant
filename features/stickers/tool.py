@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 import config
-import stickers
+from . import library as stickers
 import store
 from tooling.spec import ToolContext, tool
 

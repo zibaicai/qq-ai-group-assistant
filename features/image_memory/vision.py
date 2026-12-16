@@ -7,8 +7,10 @@ import threading
 import time
 
 import config
-import imagecache
+import llm
 import media
+
+from . import cache as imagecache
 import store
 
 FOLLOWUP_WORDS = (
@@ -24,7 +26,6 @@ _evict_lock = threading.Lock()
 
 def caption_image(data_url: str) -> str:
     """让视觉模型给这张图写一句短描述（50 字内）。"""
-    import agent
     payload = {
         "model": config.DEEPSEEK_MODEL,
         "messages": [
@@ -40,7 +41,7 @@ def caption_image(data_url: str) -> str:
         "temperature": 0.2,
         "max_tokens": 120,
     }
-    data = agent._post_chat(payload)
+    data = llm.chat(payload)
     text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     return " ".join(text.split())[:200]
 
