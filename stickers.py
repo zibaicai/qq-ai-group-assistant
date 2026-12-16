@@ -43,7 +43,7 @@ DEFAULT_ALIASES: dict[str, list[str]] = {
 
 _lock = threading.RLock()
 _cache: dict[str, Any] = {"stamp": None, "entries": [], "aliases": {}, "aliases_by_canon": {}}
-_sync_state = {"running": False}
+_sync_state = {"running": False, "last": 0.0}
 
 
 def manifest_path() -> Path:
@@ -492,10 +492,14 @@ def sync_from_master() -> tuple[bool, str]:
 def sync_from_master_async() -> None:
     if not config.STICKER_SYNC_ON_START or not config.STICKER_SYNC_FROM:
         return
+    stamp = time.time()
     with _lock:
         if _sync_state["running"]:
             return
+        if stamp - float(_sync_state.get("last") or 0.0) < config.STICKER_SYNC_INTERVAL:
+            return
         _sync_state["running"] = True
+        _sync_state["last"] = stamp
 
     def work() -> None:
         try:

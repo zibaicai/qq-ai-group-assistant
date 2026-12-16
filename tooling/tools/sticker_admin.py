@@ -17,7 +17,8 @@ _LIST_KEYS = ("scenes", "intents", "emotions", "tones", "avoids")
         "管理表情包图库（仅主人、且只在主库/云端可用）。action=add/list/verify/disable/enable/tag。"
         "add 用【最近的图片】里的编号把图收进表情包，可附场景/意图/情绪/语气标签；"
         "list 看图库；verify/disable/enable 用 sticker_id；tag 改标签/描述。"
-        "正常发表情不需要调用本工具：模型按【表情包】块里的标签在回复末尾写 [[表情:标签]] 即可。"
+        "正常发表情不需要调用本工具：模型按【表情包】块里的标签在回复末尾写 [[表情:标签]] 即可；"
+        "如果上下文中没有【表情包】块，不要写 [[表情:...]]，直接用文字回复。"
     ),
     parameters={
         "type": "object",

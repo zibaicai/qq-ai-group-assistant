@@ -190,7 +190,20 @@ def _flush(group_id: int) -> None:
                     _handled += 1
                     onebot.set_health(handled=_handled)
         elif not text_sent:
-            log("回复为空且表情未发送")
+            log(f"回复为空且表情未发送（tag={sticker_tag!r}），发送兜底文字")
+            fallback = "表情这次没发出来，回头补。" if sticker_tag else "嗯。"
+            resp3 = transport.current().send(
+                group_key, fallback, at_user=at, reply_to=reply_to
+            )
+            if resp3.get("status") == "failed":
+                log(f"兜底文字发送失败：{resp3.get('error')}")
+            else:
+                _handled += 1
+                onebot.set_health(handled=_handled)
+                try:
+                    store.group_log_store.add(int(group_id), 0, "assistant", "assistant", fallback)
+                except Exception:  # noqa: BLE001
+                    pass
     except Exception:  # noqa: BLE001
         log("处理异常：\n" + traceback.format_exc())
     finally:
@@ -478,6 +491,7 @@ def _health_loop() -> None:
             _maybe_daily_decay()
             diary.maybe_write_async()
             vision.maybe_evict_async()
+            stickers.sync_from_master_async()
             # 按当前传输层探测真实在线（OneBot 看 online 字段；官方看是否 READY）
             probe = transport.current().probe()
             now = time.time()

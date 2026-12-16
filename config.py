@@ -80,6 +80,7 @@ STICKER_MAX_PER_HOUR = env_int("STICKER_MAX_PER_HOUR", 6)
 STICKER_DUP_TTL = env_int("STICKER_DUP_TTL", 86400)
 STICKERS_MASTER = env("STICKERS_MASTER", "1" if TRANSPORT == "qqofficial" else "0").strip().lower() in ("1", "true", "yes")
 STICKER_SYNC_ON_START = env("STICKER_SYNC_ON_START", "0").strip().lower() in ("1", "true", "yes")
+STICKER_SYNC_INTERVAL = env_int("STICKER_SYNC_INTERVAL", 300)
 STICKER_SYNC_FROM = env("STICKER_SYNC_FROM", "")
 STICKER_SYNC_KEY = env("STICKER_SYNC_KEY", "")
 
