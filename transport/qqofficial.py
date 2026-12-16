@@ -373,6 +373,7 @@ class QQOfficialTransport:
             "file_type": 1,
             "file_name": path.name,
             "file_data": base64.b64encode(data).decode("ascii"),
+            "srv_send_msg": False,
         }, timeout=30)
         if upload.get("status") != "ok":
             return {"status": "failed", "error": upload.get("error") or "上传失败"}
