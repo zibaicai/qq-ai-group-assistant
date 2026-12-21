@@ -12,6 +12,7 @@ import config
 import llm
 import media
 import persona
+import self_profile
 import slots
 import store
 from tooling import app as toolapp
@@ -133,6 +134,7 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
     except Exception as exc:  # noqa: BLE001
         print(f"[ctx] core unavailable: {type(exc).__name__}", flush=True)
         core_items = []
+    self_block = self_profile.render_block()
 
     ctx = slots.TurnContext(
         group_id=group_id,
@@ -147,7 +149,8 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
         lexicon=lexicon_hits,
         core=core_items,
         now=time.time(),
-        is_private=is_private,
+        self_block=self_block,
+        scene=("c2c" if is_private else "group"),
     )
     system = slots.render_system(ctx, total_budget=config.INJECT_CHAR_BUDGET)
     if is_private:

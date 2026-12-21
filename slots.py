@@ -29,7 +29,12 @@ class TurnContext:
     core: list[str] = field(default_factory=list)
     now: float = 0.0
     extra: dict[str, Any] = field(default_factory=dict)
-    is_private: bool = False
+    self_block: str = ""
+    scene: str = "group"
+
+    @property
+    def is_private(self) -> bool:
+        return self.scene == "c2c"
 
 
 @dataclass
@@ -39,6 +44,7 @@ class Block:
     budget: int
     required: bool
     render: Render
+    scenes: tuple[str, ...] = ("group", "c2c")
 
 
 _BLOCKS: dict[str, Block] = {}
@@ -90,6 +96,8 @@ def render_system(ctx: TurnContext, total_budget: int = 0) -> str:
     used = 0
 
     for block in ordered:
+        if block.scenes and ctx.scene not in block.scenes:
+            continue
         if not block.required:
             continue
         text = _safe_render(block, ctx)
@@ -98,6 +106,8 @@ def render_system(ctx: TurnContext, total_budget: int = 0) -> str:
             used += len(text)
 
     for block in reversed(ordered):
+        if block.scenes and ctx.scene not in block.scenes:
+            continue
         if block.required:
             continue
         text = _safe_render(block, ctx)

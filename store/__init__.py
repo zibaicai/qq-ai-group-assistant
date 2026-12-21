@@ -22,6 +22,7 @@ from store.files import (
 )
 from store.relations import get_social, save_social, social_stats
 from store import identities as identity_store
+from store import assistant_self as assistant_self_store
 from store import addresses as address_store
 from store import user_aliases as user_alias_store
 from store import group_log as group_log_store
@@ -48,6 +49,7 @@ __all__ = [
     "remove_file_record", "purge_file_records", "file_stats",
     "get_social", "save_social", "social_stats",
     "identity_store",
+    "assistant_self_store",
     "address_store",
     "user_alias_store",
     "group_log_store",

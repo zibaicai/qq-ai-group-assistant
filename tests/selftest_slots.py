@@ -19,7 +19,7 @@ def main() -> None:
     print("== 1. 默认块的顺序 ==")
     keys = [b.key for b in slots.blocks()]
     print("  ", keys)
-    assert keys == ["rules", "canon", "group_profile", "core", "milestones", "lessons",
+    assert keys == ["rules", "canon", "self", "group_profile", "core", "milestones", "lessons",
                     "group_meta", "owner", "diary", "recent_images", "group_facts", "user_facts", "member_card",
                     "lexicon", "social", "stickers", "reflection", "address_rules", "style"], "块顺序不对"
 
@@ -28,6 +28,17 @@ def main() -> None:
     assert config.SYSTEM_RULES in text and persona.CANON in text
     assert text.rstrip().endswith(persona.STYLE_CASUAL.strip()), "风格块必须最后"
     print(f"  长度={len(text)}  以风格块结尾 OK")
+
+    print("== 2b. scene 声明过滤（私聊不注入群级块）==")
+    pctx = _ctx(scene="c2c", self_block="【自我档案】\n- 名字：小蓝鱼",
+                group_profile="群背景不应出现", group_facts=["群事实不应出现"])
+    private_text = slots.render_system(pctx)
+    assert "【自我档案】" in private_text
+    assert "群背景不应出现" not in private_text
+    assert "群事实不应出现" not in private_text
+    assert next(b for b in slots.blocks() if b.key == "stickers").scenes == ("group",)
+    assert "group" in next(b for b in slots.blocks() if b.key == "self").scenes
+    print("  self 保留，群块被 scene 元数据过滤 OK")
 
     print("== 3. 有事实/关系时按序拼接 ==")
     text = slots.render_system(_ctx(

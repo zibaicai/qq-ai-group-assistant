@@ -68,7 +68,8 @@ def on_daily(**_kw) -> None:
 
 def register() -> None:
     feature_api.register_block("recent_images", order=27, budget=0, required=False,
-                               render=render_block, feature="image_memory")
+                               render=render_block, feature="image_memory",
+                               scenes=("group",))
     feature_api.register_hook("on_message", on_message, feature="image_memory", priority=20)
     feature_api.register_hook("on_trigger", on_trigger, feature="image_memory", priority=50)
     feature_api.register_hook("tick", on_tick, feature="image_memory", priority=30)

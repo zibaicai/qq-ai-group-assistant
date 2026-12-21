@@ -49,6 +49,10 @@ DEEPSEEK_API_KEY = "" if ("你的key" in _RAW_KEY or _RAW_KEY in ("", "sk-")) el
 DEEPSEEK_BASE_URL = env("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
 DEEPSEEK_MODEL = env("DEEPSEEK_MODEL", "deepseek-flash")
 
+# ---- 助手自我（不属于任何群/场景）----
+# 单助手目前只有一个默认 id；为未来多助手/多 profile 留出命名空间。
+ASSISTANT_ID = env("ASSISTANT_ID", "xiaolanyu").strip() or "xiaolanyu"
+
 # ---- OneBot / NapCat ----
 ONEBOT_API_BASE = env("ONEBOT_API_BASE", "http://127.0.0.1:7001").rstrip("/")
 ONEBOT_TOKEN = env("ONEBOT_TOKEN")           # 可选，NapCat 配了 token 才填

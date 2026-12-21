@@ -206,6 +206,15 @@ CREATE TABLE IF NOT EXISTS core_memory (
 );
 CREATE INDEX IF NOT EXISTS idx_core_group ON core_memory(group_id, id);
 
+-- 助手自己的核心自我（不属于任何群/场景）；key/value 便于逐步反思和主人确认修改。
+CREATE TABLE IF NOT EXISTS assistant_self (
+    assistant_id TEXT    NOT NULL,
+    key          TEXT    NOT NULL,
+    value        TEXT    NOT NULL,
+    updated      REAL    NOT NULL,
+    PRIMARY KEY (assistant_id, key)
+);
+
 CREATE TABLE IF NOT EXISTS group_log (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     group_id INTEGER NOT NULL,

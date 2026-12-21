@@ -81,7 +81,8 @@ def on_daily(**_kw) -> None:
 
 def register() -> None:
     feature_api.register_block("stickers", order=96, budget=0, required=False,
-                               render=render_block, feature="stickers")
+                               render=render_block, feature="stickers",
+                               scenes=("group",))
     feature_api.register_reply_hook(on_reply, feature="stickers", priority=50)
     feature_api.register_hook("startup", on_startup, feature="stickers", priority=50)
     feature_api.register_hook("tick", on_tick, feature="stickers", priority=50)

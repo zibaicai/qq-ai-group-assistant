@@ -18,7 +18,7 @@ _LOADED = False
 _HOOKS: dict[str, list[tuple[int, str, Callable[..., Any]]]] = {}
 _PROVIDERS: dict[str, list[tuple[int, str, Callable[..., Any]]]] = {}
 _TOOLS: list[Any] = []
-_BLOCKS: list[tuple[str, str]] = []
+_BLOCKS: list[tuple[str, str, tuple[str, ...]]] = []
 
 
 @dataclass
@@ -189,21 +189,22 @@ def audit_registrations() -> list[str]:
     for spec in _TOOLS:
         if not getattr(spec, "feature", ""):
             problems.append(f"工具 {getattr(spec, 'name', '?')} 缺少 feature")
-    for key, feature in _BLOCKS:
+    for key, feature, scenes in _BLOCKS:
         if not feature:
             problems.append(f"注入块 {key} 缺少 feature")
+        if not scenes:
+            problems.append(f"注入块 {key} 没有声明 scene")
     return problems
 
 
 def register_block(key: str, *, order: int, render: Callable[..., str | None],
-                   budget: int = 0, required: bool = False, feature: str = "") -> None:
+                   budget: int = 0, required: bool = False, feature: str = "",
+                   scenes: tuple[str, ...] = ("group", "c2c")) -> None:
     def guarded(ctx: Any) -> str | None:
-        if getattr(ctx, "is_private", False):
-            return None
         if feature and not _feature_on(feature, getattr(ctx, "group_id", None)):
             return None
         return render(ctx)
 
     slots.register(slots.Block(key=key, order=order, budget=budget, required=required,
-                               render=guarded))
-    _BLOCKS.append((key, feature))
+                               render=guarded, scenes=scenes))
+    _BLOCKS.append((key, feature, tuple(scenes)))

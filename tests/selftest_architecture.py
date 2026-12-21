@@ -55,7 +55,8 @@ def main() -> None:
         assert f"| B{i} |" in arch, f"ARCHITECTURE.md 缺少主体边界 B{i}"
     for rel in ("AGENTS.md", "docs/adr/README.md", "docs/design/README.md",
                 "docs/adr/0005-private-chat-c2c.md", "docs/design/私聊-C2C-设计.md",
-                "docs/adr/0006-assistant-capability-scene-boundary.md"):
+                "docs/adr/0006-assistant-capability-scene-boundary.md",
+                "docs/adr/0007-self-core-v1.md", "docs/design/助手自我-v1.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

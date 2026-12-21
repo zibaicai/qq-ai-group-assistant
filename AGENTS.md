@@ -22,6 +22,10 @@
   场景聊天不能自动改写核心自我。
 - 现有 `group_id` 主导的记忆、C2C 合成群、`is_private` 分叉、群专用工具是**迁移债务**：
   新增/修改代码不得扩大这些债务；触及旧模块时优先抽出场景适配器。
+- 自我核心在 `self_profile.py` + `store/assistant_self.py`（`assistant_self` 表）；
+  修改它的语义属于 B4 核心自我，不能顺手让场景聊天直接改写。
+- 块是否适用于某场景由 `slots.Block.scenes` 声明；不要在新块/新能力里按
+  `is_private` 或 `group_id` 写场景分支。
 
 ## 动手前
 

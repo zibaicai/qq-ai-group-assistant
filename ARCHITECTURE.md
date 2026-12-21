@@ -15,7 +15,7 @@
 | 层 | 模块 | 说明 |
 |---|---|---|
 | L0 平台 | `transport/`、`onebot.py`、`wsclient.py`、`netx.py`、`config.py`、`caps.py`、`health.py` | 网络、协议、配置、能力声明，不依赖业务 |
-| L1 领域/存储 | `store/`、`persona.py`、`slots.py`、`feature_flags.py`、`llm.py` | 数据、上下文、人格、开关、模型调用 |
+| L1 领域/存储 | `store/`、`persona.py`、`self_profile.py`、`slots.py`、`feature_flags.py`、`llm.py` | 数据、自我、上下文、人格、开关、模型调用 |
 | L2 服务 | `identity.py`、`roster.py`、`social.py`、`search.py`、`media.py`、`alerts.py`、`proactive.py`、`sync.py` | 可复用业务服务 |
 | L3 编排 | `agent.py`、`blocks.py`、`tooling/`、`feature_api.py` | 模型循环、提示块、工具、功能扩展点 |
 | L4 组成 | `main.py` | 进程入口、事件调度、发送回复、定时任务 |
@@ -48,6 +48,9 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   `is_private` 分叉、`tooling/tools` 里的群专用工具。见 ADR-0006「关于现有代码」。
 - 不要把这些旧实现当成新功能的模板；未来领域模型目标为 `self / memory /
   capabilities / scenes`（概念名，不要求现在建目录）。
+- 第一阶段的落地：`assistant_self` 表 + `self_profile.py` 的【自我档案】块跨场景注入；
+  块用 `slots.Block.scenes` 声明适用场景（feature_api 不再按 `is_private` 一刀切）。
+  细节见 [ADR-0007](docs/adr/0007-self-core-v1.md)。
 
 ## 2. 硬规则（可执行）
 
