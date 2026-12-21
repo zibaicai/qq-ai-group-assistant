@@ -219,6 +219,7 @@ CREATE TABLE IF NOT EXISTS assistant_self (
 
 CREATE TABLE IF NOT EXISTS group_log (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT NOT NULL DEFAULT '',  -- 记忆所有者；group_id 是来源场景
     group_id INTEGER NOT NULL,
     user_id  INTEGER NOT NULL DEFAULT 0,
     nick     TEXT    NOT NULL DEFAULT '',
@@ -394,6 +395,14 @@ with _LOCK, _CONN:
             "CREATE INDEX IF NOT EXISTS idx_fact_links_owner"
             " ON fact_links(assistant_id, group_id)"
         )
+    _gcols = [r["name"] for r in _CONN.execute("PRAGMA table_info(group_log)").fetchall()]
+    if "assistant_id" not in _gcols:
+        _CONN.execute("ALTER TABLE group_log ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
+    _CONN.execute("UPDATE group_log SET assistant_id=? WHERE assistant_id=''", (ASSISTANT_ID,))
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_glog_owner"
+        " ON group_log(assistant_id, group_id, created)"
+    )
 
 
 

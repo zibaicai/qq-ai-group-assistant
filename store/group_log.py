@@ -8,23 +8,29 @@ from __future__ import annotations
 import time
 from typing import Any
 
+import config
 from store.db import _CONN, _LOCK
 
 KEEP = 1000
 DAYS = 7
 
 
+def _aid(assistant_id: str | None = None) -> str:
+    return str(assistant_id or config.ASSISTANT_ID)
+
+
 def add(group_id: int, user_id: int, nick: str, role: str, content: str,
-        kind: str = "text", now: float | None = None) -> int:
+        kind: str = "text", now: float | None = None,
+        assistant_id: str | None = None) -> int:
     content = (content or "").strip()
     if not content:
         return 0
     stamp = time.time() if now is None else now
     with _LOCK, _CONN:
         cur = _CONN.execute(
-            "INSERT INTO group_log(group_id,user_id,nick,role,content,kind,created)"
-            " VALUES (?,?,?,?,?,?,?)",
-            (int(group_id), int(user_id), nick or "", role, content, kind, stamp),
+            "INSERT INTO group_log(assistant_id,group_id,user_id,nick,role,content,kind,created)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (_aid(assistant_id), int(group_id), int(user_id), nick or "", role, content, kind, stamp),
         )
         return int(cur.lastrowid)
 
@@ -34,58 +40,66 @@ def day_range(date_str: str) -> tuple[float, float]:
     return start, start + 86400
 
 
-def day_messages(group_id: int, date_str: str, limit: int = 500) -> list[dict[str, Any]]:
+def day_messages(group_id: int, date_str: str, limit: int = 500,
+                 assistant_id: str | None = None) -> list[dict[str, Any]]:
     start, end = day_range(date_str)
     with _LOCK:
         rows = _CONN.execute(
             "SELECT id, user_id, nick, role, content, kind, created FROM group_log"
-            " WHERE group_id=? AND created>=? AND created<? ORDER BY id ASC LIMIT ?",
-            (group_id, start, end, max(1, limit)),
+            " WHERE assistant_id=? AND group_id=? AND created>=? AND created<? ORDER BY id ASC LIMIT ?",
+            (_aid(assistant_id), group_id, start, end, max(1, limit)),
         ).fetchall()
     return [dict(r) for r in rows]
 
 
-def groups_on_date(date_str: str) -> list[int]:
+def groups_on_date(date_str: str, assistant_id: str | None = None) -> list[int]:
     start, end = day_range(date_str)
     with _LOCK:
         rows = _CONN.execute(
-            "SELECT DISTINCT group_id FROM group_log WHERE created>=? AND created<?",
-            (start, end),
+            "SELECT DISTINCT group_id FROM group_log WHERE assistant_id=? AND created>=? AND created<?",
+            (_aid(assistant_id), start, end),
         ).fetchall()
     return [int(r["group_id"]) for r in rows]
 
 
 def cleanup(group_id: int, keep: int = KEEP, days: int = DAYS,
-            now: float | None = None) -> int:
+            now: float | None = None, assistant_id: str | None = None) -> int:
     stamp = time.time() if now is None else now
+    aid = _aid(assistant_id)
     with _LOCK, _CONN:
         rows = _CONN.execute(
-            "SELECT id FROM group_log WHERE group_id=? ORDER BY id DESC LIMIT ?",
-            (group_id, max(1, keep)),
+            "SELECT id FROM group_log WHERE assistant_id=? AND group_id=?"
+            " ORDER BY id DESC LIMIT ?",
+            (aid, group_id, max(1, keep)),
         ).fetchall()
         keep_ids = [int(r["id"]) for r in rows]
         marks = ",".join("?" for _ in keep_ids) or "0"
         cur = _CONN.execute(
-            "DELETE FROM group_log WHERE group_id=?"
+            "DELETE FROM group_log WHERE assistant_id=? AND group_id=?"
             f" AND created < ? AND id NOT IN ({marks})",
-            [group_id, stamp - days * 86400] + keep_ids,
+            [aid, group_id, stamp - days * 86400] + keep_ids,
         )
         return cur.rowcount
 
 
-def cleanup_all(now: float | None = None) -> int:
+def cleanup_all(now: float | None = None, assistant_id: str | None = None) -> int:
+    aid = _aid(assistant_id)
     with _LOCK:
-        rows = _CONN.execute("SELECT DISTINCT group_id FROM group_log").fetchall()
+        rows = _CONN.execute(
+            "SELECT DISTINCT group_id FROM group_log WHERE assistant_id=?", (aid,)
+        ).fetchall()
     total = 0
     for r in rows:
-        total += cleanup(int(r["group_id"]), now=now)
+        total += cleanup(int(r["group_id"]), now=now, assistant_id=aid)
     return total
 
 
-def search(group_id: int, keyword: str, limit: int = 5) -> list[dict[str, Any]]:
+def search(group_id: int, keyword: str, limit: int = 5,
+           assistant_id: str | None = None) -> list[dict[str, Any]]:
     kw = (keyword or "").strip()
     if not kw:
         return []
+    aid = _aid(assistant_id)
     if len(kw) >= 3:
         try:
             from store import db as _db
@@ -95,9 +109,9 @@ def search(group_id: int, keyword: str, limit: int = 5) -> list[dict[str, Any]]:
                     rows = _CONN.execute(
                         "SELECT m.id, m.nick, m.role, m.content, m.created"
                         " FROM group_log_fts f JOIN group_log m ON m.id = f.rowid"
-                        " WHERE group_log_fts MATCH ? AND m.group_id=?"
+                        " WHERE group_log_fts MATCH ? AND m.assistant_id=? AND m.group_id=?"
                         " ORDER BY bm25(group_log_fts) LIMIT ?",
-                        (phrase, group_id, limit),
+                        (phrase, aid, group_id, limit),
                     ).fetchall()
                 if rows:
                     return [dict(r) for r in rows]
@@ -106,15 +120,15 @@ def search(group_id: int, keyword: str, limit: int = 5) -> list[dict[str, Any]]:
     with _LOCK:
         rows = _CONN.execute(
             "SELECT id, nick, role, content, created FROM group_log"
-            " WHERE group_id=? AND content LIKE ? ORDER BY id DESC LIMIT ?",
-            (group_id, f"%{kw}%", limit),
+            " WHERE assistant_id=? AND group_id=? AND content LIKE ? ORDER BY id DESC LIMIT ?",
+            (aid, group_id, f"%{kw}%", limit),
         ).fetchall()
     return [dict(r) for r in rows]
 
 
 def search_scoped(keyword: str = "", *, group_id: int | None = None,
                   start: float | None = None, end: float | None = None,
-                  limit: int = 10) -> list[dict[str, Any]]:
+                  limit: int = 10, assistant_id: str | None = None) -> list[dict[str, Any]]:
     """跨群/按时间检索群聊原文。group_id 是可选场景过滤，不是所有权边界。
 
     调用方必须先做权限判断（目前只有主人私聊能力会调用）。
@@ -122,8 +136,8 @@ def search_scoped(keyword: str = "", *, group_id: int | None = None,
     """
     kw = (keyword or "").strip()
     n = max(1, min(int(limit), 50))
-    where: list[str] = []
-    params: list[Any] = []
+    where: list[str] = ["m.assistant_id=?"]
+    params: list[Any] = [_aid(assistant_id)]
     if group_id is not None:
         where.append("m.group_id=?")
         params.append(int(group_id))
@@ -162,9 +176,10 @@ def search_scoped(keyword: str = "", *, group_id: int | None = None,
     return [dict(r) for r in rows]
 
 
-def stats(group_id: int) -> dict[str, int]:
+def stats(group_id: int, assistant_id: str | None = None) -> dict[str, int]:
     with _LOCK:
         c = _CONN.execute(
-            "SELECT COUNT(*) c FROM group_log WHERE group_id=?", (group_id,)
+            "SELECT COUNT(*) c FROM group_log WHERE assistant_id=? AND group_id=?",
+            (_aid(assistant_id), group_id),
         ).fetchone()["c"]
     return {"group_log": int(c)}

@@ -74,7 +74,9 @@ def main() -> None:
                 "docs/design/QQ群聊场景适配器.md",
                 "docs/adr/0016-scene-group-surface-extraction.md",
                 "docs/adr/0017-memory-ownership-v1-facts.md",
-                "docs/design/记忆所有权-v1-事实层.md"):
+                "docs/design/记忆所有权-v1-事实层.md",
+                "docs/adr/0018-memory-ownership-v2-group-log.md",
+                "docs/design/记忆所有权-v2-群聊日志.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

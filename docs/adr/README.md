@@ -21,5 +21,6 @@
 | [0015](0015-extract-group-scene-adapter.md) | QQ 群聊场景适配器抽离 | Accepted |
 | [0016](0016-scene-group-surface-extraction.md) | 群场景专属工具与注入块外置 | Accepted |
 | [0017](0017-memory-ownership-v1-facts.md) | 记忆所有权 v1（事实与事实关联归属助手） | Accepted |
+| [0018](0018-memory-ownership-v2-group-log.md) | 记忆所有权 v2（群聊日志归属助手） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。
