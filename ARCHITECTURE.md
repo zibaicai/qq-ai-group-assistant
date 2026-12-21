@@ -45,7 +45,8 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
 - B1–B4 是**方向性红线**，不是已自动化的 lint；目前在领域模型迁移前以评审和
   AGENTS.md 约束。新增代码不得扩大旧债务；触及旧模块时优先抽出场景适配器。
 - 已知迁移债务：`group_id` 主导的记忆表、C2C 合成群、`feature_api`/agent 的
-  `is_private` 分叉、`tooling/tools` 里的群专用工具。见 ADR-0006「关于现有代码」。
+  `is_private` 兼容入口；群专用工具/核心块已外置到 `scene_group_tools.py` /
+  `scene_group_blocks.py`。见 ADR-0006「关于现有代码」。
 - 不要把这些旧实现当成新功能的模板；未来领域模型目标为 `self / memory /
   capabilities / scenes`（概念名，不要求现在建目录）。
 - 第一阶段的落地：`assistant_self` 表 + `self_profile.py` 的【自我档案】块跨场景注入；
@@ -70,6 +71,8 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
 - 群聊适配器 v1：群聊采集/触发/队列/回复/主动发言已从 `main.py` 抽到
   `scene_group.py`；main 只剩运维编排、去重、分流与兼容别名
   （见 [ADR-0015](docs/adr/0015-extract-group-scene-adapter.md)）。
+- 群场景专属面：四个群专用工具在 `scene_group_tools.py`，群专属核心块在
+  `scene_group_blocks.py`；通用工具/块不再包含它们（见 [ADR-0016](docs/adr/0016-scene-group-surface-extraction.md)）。
 
 ## 2. 硬规则（可执行）
 

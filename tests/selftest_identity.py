@@ -74,7 +74,7 @@ def main() -> None:
 
     print("== 7. 工具按能力降级 ==")
     from tooling.spec import ToolContext
-    from tooling.tools import group as gtools
+    import scene_group_tools as gtools
     ctx = ToolContext(group_id=100000, user_id=10001, nick="红烧大白菜")
     assert "拿不到成员名册" in gtools.group_info.handler({"what": "summary"}, ctx)
     assert "拿不到成员名册" in gtools.member_info.handler({"who": "红烧大白菜"}, ctx)

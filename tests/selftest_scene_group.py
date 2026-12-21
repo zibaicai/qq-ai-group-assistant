@@ -6,6 +6,9 @@ from types import SimpleNamespace
 import main
 import scene_c2c
 import scene_group
+import scene_group_blocks
+import scene_group_tools
+from tooling.tools import SPECS
 
 
 def main_test() -> None:
@@ -14,6 +17,10 @@ def main_test() -> None:
     assert main._flush is scene_group.flush
     assert main._BOT is scene_group.bot
     assert main._pending is not scene_c2c.pending
+    group_tool_names = {s.name for s in scene_group_tools.GROUP_SPECS}
+    assert group_tool_names == {"group_info", "member_info", "set_address", "set_bot_alias"}
+    assert not group_tool_names & {s.name for s in SPECS}, "群专用工具不应留在通用 SPECS"
+    assert scene_group_blocks._group_profile is not None
     print("  main 指向 scene_group 同一状态 OK")
 
     print("== 2. 文本 @ 兜底使用适配器自己的 bot 身份 ==")

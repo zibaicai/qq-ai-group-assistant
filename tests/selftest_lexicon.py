@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import blocks
+import scene_group_blocks
 import slots
 import store
 
@@ -37,7 +38,7 @@ def main() -> None:
 
     print("== 5. 注入块 ==")
     ctx = slots.TurnContext(group_id=GID, lexicon=hits)
-    text = blocks._lexicon(ctx)
+    text = scene_group_blocks._lexicon(ctx)
     assert text and "不必刻意提" in text and "野鱼" in text
     print("  ", text.splitlines()[0])
 

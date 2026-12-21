@@ -1,17 +1,14 @@
-"""标准注入块：人设、事实、关系、模式。
+"""通用注入块：系统规则、人设、自我、用户事实、称呼规则、风格。
 
-每个块只依赖 TurnContext，不读数据库。
-新增/删除一个块 = 在这里加/删一行 register()。
+群聊专属块见 scene_group_blocks.py；外置功能块由 feature_api 注册。
 """
 from __future__ import annotations
 
 import config
 import feature_api
-import feature_flags
 import persona
+import scene_group_blocks
 import slots
-import store
-import social
 
 
 def _rules(ctx: slots.TurnContext) -> str | None:
@@ -30,16 +27,8 @@ def _recalled_history(ctx: slots.TurnContext) -> str | None:
     return ctx.recalled_history or None
 
 
-def _group_profile(ctx: slots.TurnContext) -> str | None:
-    if not ctx.group_profile:
-        return None
-    return "【群背景】\n" + ctx.group_profile
 
 
-def _group_facts(ctx: slots.TurnContext) -> str | None:
-    if not ctx.group_facts:
-        return None
-    return "【群级长期事实】\n" + "\n".join(f"- {f}" for f in ctx.group_facts)
 
 
 def _user_facts(ctx: slots.TurnContext) -> str | None:
@@ -49,135 +38,16 @@ def _user_facts(ctx: slots.TurnContext) -> str | None:
     return f"【关于当前提问者「{who}」】\n" + "\n".join(f"- {f}" for f in ctx.user_facts)
 
 
-def _social(ctx: slots.TurnContext) -> str | None:
-    s = ctx.social
-    if not s or int(s.get("turns") or 0) <= 0:
-        return None
-    return social.memo(s)
 
 
-def _member_card(ctx: slots.TurnContext) -> str | None:
-    """提问者档案：默认称呼 + 互动次数。称呼按群里实际用法选，昵称本体兜底。"""
-    m = ctx.member
-    if not m:
-        return None
-    current = (m.get("current_name") or "").strip()
-    base = (m.get("base_name") or "").strip()
-    try:
-        call = store.members.call_name(ctx.group_id, m) or base or current
-    except Exception:  # noqa: BLE001
-        call = base or current
-    if not call:
-        return None
-
-    turns = int(m.get("turns") or 0)
-    lines = [f"- 称呼：{call}"]
-    try:
-        alias = store.user_alias_store.get_alias(ctx.group_id, ctx.user_id)
-        if alias:
-            lines.append(f"- 他叫你：{alias}")
-    except Exception:  # noqa: BLE001
-        pass
-    if turns >= 3:
-        lines.append(f"- 互动过 {turns} 次")
-    return f"【提问者档案「{call}」】\n" + "\n".join(lines)
 
 
-def _lexicon(ctx: slots.TurnContext) -> str | None:
-    """群内梗：只在当前消息命中时注入，最多 3 条。"""
-    if not ctx.lexicon:
-        return None
-    lines = []
-    for item in ctx.lexicon[:3]:
-        term = item.get("term") or ""
-        meaning = (item.get("meaning") or "").strip()
-        if not term or not meaning:
-            continue
-        lines.append(f"- {term}：{meaning}")
-    if not lines:
-        return None
-    return "【群内梗】（记得就行，不必刻意提）\n" + "\n".join(lines)
 
 
-def _group_meta(ctx: slots.TurnContext) -> str | None:
-    """群情：群名/人数/群主，只读缓存，不触发网络。"""
-    try:
-        import roster
-        info = roster.cached_group(ctx.group_id)
-    except Exception:  # noqa: BLE001
-        info = None
-    if not info or not info.get("ok"):
-        return None
-    bits = [f"「{info.get('group_name') or ''}」"]
-    if info.get("member_count"):
-        bits.append(f"{info['member_count']} 人")
-    if info.get("owner"):
-        bits.append(f"群主：{info['owner']}（问起就直接答这个名字）")
-    return "【群情】" + "，".join(bits)
 
 
-def _owner(ctx: slots.TurnContext) -> str | None:
-    """主人档案：身份与称呼映射，对所有人生效。"""
-    try:
-        uids = store.address_store.owner_uids(ctx.group_id)
-    except Exception:  # noqa: BLE001
-        uids = []
-    address = getattr(config, "OWNER_ADDRESS", "") or "主人"
-    aliases: list[str] = []
-    for name in getattr(config, "OWNER_ALIASES", []) or []:
-        aliases.append(name)
-    for uid in uids:
-        try:
-            row = store.get_member(ctx.group_id, uid)
-        except Exception:  # noqa: BLE001
-            row = None
-        if row:
-            for key in ("base_name", "title"):
-                value = (row.get(key) or "").strip()
-                if value:
-                    aliases.append(value)
-    seen: list[str] = []
-    for a in aliases:
-        if a and a != address and a not in seen:
-            seen.append(a)
-    if not uids and not seen:
-        return None
-    lines = [f"【主人】"]
-    detail = f"- {address}"
-    if seen:
-        detail += "（群里也叫：" + "、".join(seen) + "）"
-    lines.append(detail)
-    lines.append(f"- 提到他、叫他一律用「{address}」；不要念他的昵称或别名")
-    nickname = ""
-    for uid in uids:
-        try:
-            row = store.get_member(ctx.group_id, uid)
-        except Exception:  # noqa: BLE001
-            row = None
-        if row and (row.get("base_name") or "").strip():
-            nickname = row["base_name"].strip()
-            break
-    if not nickname and seen:
-        nickname = seen[0]
-    variant = (getattr(config, "BOT_VARIANT", "") or "").lower()
-    if nickname:
-        if variant in ("xiaolanyu", "onebot"):
-            answer = f"{nickname}，我{address}。怎么，睡糊涂了？"
-        else:
-            answer = f"我{address}，{nickname}。"
-        lines.append(f"- 被明确问「我是谁 / 这是谁」时，答：{answer}")
-    lines.append(f"- 「{address}」这个称呼只属于他，别用它叫别人")
-    return "\n".join(lines)
 
 
-def _core(ctx: slots.TurnContext) -> str | None:
-    """核心记忆：常驻，不参与淘汰。"""
-    if not ctx.core:
-        return None
-    lines = [f"- {item}" for item in ctx.core[:8] if item]
-    if not lines:
-        return None
-    return "【核心记忆】（一直有效，不用问也对）\n" + "\n".join(lines)
 
 
 def _address_rules(ctx: slots.TurnContext) -> str | None:
@@ -206,37 +76,13 @@ def _style(ctx: slots.TurnContext) -> str | None:
 
 
 def register_defaults() -> None:
-    def on(key: str) -> bool:
-        try:
-            return feature_flags.enabled(key)
-        except Exception:  # noqa: BLE001
-            return True
-
     slots.register(slots.Block("rules", order=5, budget=0, required=True, render=_rules))
     slots.register(slots.Block("canon", order=6, budget=0, required=True, render=_canon))
     slots.register(slots.Block("self", order=7, budget=0, required=True, render=_self))
-    slots.register(slots.Block("group_profile", order=10, budget=0, required=False,
-                               render=_group_profile, scenes=("group",)))
-    slots.register(slots.Block("core", order=15, budget=0, required=False,
-                               render=_core, scenes=("group",)))
-    slots.register(slots.Block("group_meta", order=20, budget=0, required=False,
-                               render=_group_meta, scenes=("group",)))
-    slots.register(slots.Block("owner", order=22, budget=0, required=False,
-                               render=_owner, scenes=("group",)))
-    slots.register(slots.Block("group_facts", order=30, budget=0, required=False,
-                               render=_group_facts, scenes=("group",)))
+    scene_group_blocks.register()
     slots.register(slots.Block("recalled_history", order=32, budget=0, required=False,
                                render=_recalled_history, scenes=("group", "c2c")))
     slots.register(slots.Block("user_facts", order=35, budget=0, required=False, render=_user_facts))
-    if on("member_card"):
-        slots.register(slots.Block("member_card", order=45, budget=0, required=False,
-                                   render=_member_card, scenes=("group",)))
-    if on("lexicon"):
-        slots.register(slots.Block("lexicon", order=50, budget=0, required=False,
-                                   render=_lexicon, scenes=("group",)))
-    if on("social"):
-        slots.register(slots.Block("social", order=60, budget=0, required=False,
-                                   render=_social, scenes=("group",)))
     slots.register(slots.Block("address_rules", order=98, budget=0, required=False, render=_address_rules))
     slots.register(slots.Block("style", order=99, budget=0, required=True, render=_style))
     feature_api.ensure_loaded()
