@@ -31,7 +31,7 @@ ROOT_ALLOWED = {
     "agent", "alerts", "backup_cloud", "blocks", "caps", "config", "feature_api",
     "feature_flags", "health", "identity", "lint_imports", "llm", "main", "media",
     "memory_activation", "memory_recall", "netx", "onebot", "persona", "persona_local", "proactive", "roster",
-    "run_tests", "safety", "scenes", "search", "self_profile", "slots", "social", "sync",
+    "run_tests", "safety", "scene_c2c", "scenes", "search", "self_profile", "slots", "social", "sync",
     "wsclient",
 }
 

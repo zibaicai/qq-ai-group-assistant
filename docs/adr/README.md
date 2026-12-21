@@ -16,5 +16,6 @@
 | [0010](0010-cue-triggered-memory-activation-v1.md) | 线索触发的群聊记忆激活 v1 | Accepted |
 | [0011](0011-scene-policy-v1.md) | ScenePolicy v1 与工具场景策略 | Accepted |
 | [0012](0012-multi-source-memory-recall-v2.md) | 多来源记忆召回 v2 | Accepted |
+| [0013](0013-extract-c2c-scene-adapter.md) | QQ 官方 C2C 场景适配器抽离 | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

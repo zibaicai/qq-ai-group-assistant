@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import config
 import main
+import scene_c2c
 import store
 from transport.base import Event
 from transport.qqofficial import QQOfficialTransport
@@ -21,6 +22,10 @@ def clean(gid: int) -> None:
 
 
 def main_test() -> None:
+    assert main._private_allowed is scene_c2c.allowed
+    assert main._private_owner is scene_c2c.is_owner
+    assert main._private_pending is scene_c2c.pending
+    assert main._flush_private is scene_c2c.flush
     clean(GID)
     clean(GID2)
     main._seen_events.clear()

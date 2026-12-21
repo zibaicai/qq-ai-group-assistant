@@ -62,6 +62,8 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
 - 场景策略 v1：`scenes.py` 的 ScenePolicy 集中声明 tool_scopes / group_context /
   memory_scopes / system_note；工具 runner、记忆工具、agent 的上下文与工具 schema
   改读策略，能力里不再新增 `is_private` 分支（见 [ADR-0011](docs/adr/0011-scene-policy-v1.md)）。
+- C2C 适配器 v1：私聊准入、owner、排队、回复与发送重试已从 `main.py` 抽到
+  `scene_c2c.py`；main 只保留去重、分流和兼容别名（见 [ADR-0013](docs/adr/0013-extract-c2c-scene-adapter.md)）。
 
 ## 2. 硬规则（可执行）
 
