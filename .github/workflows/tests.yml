@@ -11,6 +11,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # 测试不联网；这些只用于让配置/工具图与生产默认一致（默认没有 .env）。
+      DEEPSEEK_API_KEY: "ci-dummy-key"
+      OWNER_IDS: "1165441364"
+      OWNER_ADDRESS: "老哥"
     strategy:
       fail-fast: false
       matrix:

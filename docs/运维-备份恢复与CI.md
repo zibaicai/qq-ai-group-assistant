@@ -38,4 +38,14 @@
 
 - `.github/workflows/tests.yml`：push/PR 触发，Python 3.11 / 3.12 matrix，
   运行 `python run_tests.py` 与 `python lint_imports.py`。
-- 无第三方依赖；工作流目前尚未在 GitHub 上实际跑过（待 push 后查看 Actions 结果）。
+- 无第三方依赖。workflow 提供测试用 dummy 环境（DEEPSEEK_API_KEY、OWNER_IDS、OWNER_ADDRESS），
+  避免全新检出没有 `.env` 时工具图/主人称呼测试与生产配置不一致。
+
+## 2026-12-21 云端全量自检与 CI 首次运行
+
+- 云端此前只做增量 tar 覆盖，仅 33 个测试且根目录遗留 22 个旧 `selftest_*.py`，导致自检失败；
+  已全量同步源码/测试、清理旧根目录 selftest 后，云端 `python3 run_tests.py` 通过：
+  **50 个自检 + 架构检查，失败 0 项**。
+- 首次 GitHub Actions（run 50816537113，commit ecf894c）Python 3.11/3.12 都因全新检出
+  缺少 `.env` 测试依赖失败；已让测试不再依赖当前日期/现网数据和固定 bot 昵称，并在 workflow
+  中注入测试用 dummy 配置，后续 push 验证。

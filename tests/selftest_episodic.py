@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 
+import config
 import store
 from features.episodic import milestones
 
@@ -11,6 +12,8 @@ UID_A = 10001
 UID_B = 10002
 OWNER = 1165441364
 NOW = 1_800_000_000.0
+NICK = next((x.strip() for x in str(getattr(config, "BOT_NICKS", "")).replace("，", ",").split(",")
+             if x.strip()), "小蓝鱼")
 
 
 def clean() -> None:
@@ -67,9 +70,9 @@ def main() -> None:
 
     print("== 5. 里程碑：各只记一次 ==")
     clean()
-    milestones.observe_message(GID, UID_A, "菠萝", "小蓝鱼你好", at_me=False, now=NOW)
+    milestones.observe_message(GID, UID_A, "菠萝", f"{NICK}你好", at_me=False, now=NOW)
     milestones.observe_message(GID, OWNER, "老哥", "在吗", at_me=True, is_owner=True, now=NOW + 1)
-    milestones.observe_message(GID, UID_B, "乙", "小蓝鱼真厉害", at_me=True, now=NOW + 2)
+    milestones.observe_message(GID, UID_B, "乙", f"{NICK}真厉害", at_me=True, now=NOW + 2)
     milestones.observe_message(GID, UID_A, "菠萝", "笨蛋", at_me=True, now=NOW + 3)
     milestones.observe_message(GID, UID_A, "菠萝", "看图", at_me=False, images=["u"], now=NOW + 4)
     milestones.note_meme(GID, ["野鱼"], now=NOW + 5)
@@ -79,7 +82,7 @@ def main() -> None:
     for k in ("joined", "first_at", "first_praise", "first_scold", "first_image",
               "first_meme", "first_alias", "first_owner_chat", "first_name"):
         assert k in kinds, (k, kinds)
-    milestones.observe_message(GID, UID_B, "乙", "小蓝鱼又来了", at_me=True, now=NOW + 7)
+    milestones.observe_message(GID, UID_B, "乙", f"{NICK}又来了", at_me=True, now=NOW + 7)
     cnt = store._CONN.execute(
         "SELECT COUNT(*) c FROM milestones WHERE group_id=? AND kind='first_at'", (GID,)
     ).fetchone()["c"]
