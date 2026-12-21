@@ -48,4 +48,9 @@
   **50 个自检 + 架构检查，失败 0 项**。
 - 首次 GitHub Actions（run 50816537113，commit ecf894c）Python 3.11/3.12 都因全新检出
   缺少 `.env` 测试依赖失败；已让测试不再依赖当前日期/现网数据和固定 bot 昵称，并在 workflow
-  中注入测试用 dummy 配置，后续 push 验证。
+  中注入测试用 dummy 配置。
+- 后续 CI 仍因全新检出没有 gitignored 的可选本机设定 `persona_local.py` 而在 lint
+  A3/A4 误报（`persona.py` 的可选导入）。已在 lint 中把 `persona_local` 作为可选本地模块
+  （A3 允许、A4 豁免不存在），并加回归断言。
+- **CI 最终通过**：run 50824652787（commit 6152d61）在 Python 3.11 与 3.12 两个 job 均成功
+  （`python run_tests.py` 50 个自检 + 架构检查，随后 `python lint_imports.py`）。
