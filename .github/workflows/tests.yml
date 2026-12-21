@@ -46,6 +46,8 @@ jobs:
           for i, line in enumerate(lines):
               if "Traceback (most recent call last)" in line:
                   picked.extend(lines[i:i + 14])
+              if "[lint]" in line or "[A" in line:
+                  picked.append(line)
           picked.extend(lines[-22:])
           seen = set()
           for line in picked:
