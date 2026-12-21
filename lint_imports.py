@@ -38,6 +38,7 @@ ROOT_ALLOWED = {
 
 PURE_MODULES = ("persona.py", "slots.py", "health.py", "caps.py", "feature_flags.py")
 PURE_ALLOWED = {"persona_local", "config"}
+OPTIONAL_LOCAL = {"persona_local"}  # gitignored 可选本机人设，干净检出允许不存在
 
 # 功能模块允许的本地依赖（顶层名或完整模块名）
 FEATURE_ALLOWED_LOCAL = {
@@ -163,7 +164,7 @@ def check_source(rel: str, source: str) -> list[str]:
         if t not in LOCAL_ROOTS:
             problems.append(f"[A3] {rel}: 引入非标准库且非本地模块 {module}")
             continue
-        if not module_exists(module):
+        if t not in OPTIONAL_LOCAL and not module_exists(module):
             problems.append(f"[A4] {rel}: import 的本地模块不存在 {module}")
             continue
         if t == "features" and not is_feature and name != "feature_api.py":

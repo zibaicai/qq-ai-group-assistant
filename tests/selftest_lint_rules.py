@@ -12,6 +12,8 @@ def expect(rel: str, source: str, rule: str) -> None:
 
 def main() -> None:
     assert "persona_local" in lint_imports.LOCAL_ROOTS, "可选的 gitignored persona_local 应被允许"
+    assert lint_imports.check_source("main.py", "from persona_local import CANON as X\n") == [], \
+        "可选的 persona_local 缺失时不应触发 A3/A4"
     print("== 1. 分层与功能模块规则 ==")
     expect("main.py", "import features.stickers\n", "A5")
     expect("store/bad.py", "import roster\n", "A6")
