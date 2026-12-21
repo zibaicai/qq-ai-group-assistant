@@ -58,7 +58,8 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   隔离读写（见 [ADR-0017](docs/adr/0017-memory-ownership-v1-facts.md)）；`group_log` 也已按
   `assistant_id` 归属（见 [ADR-0018](docs/adr/0018-memory-ownership-v2-group-log.md)）；
   `messages`/`summaries` 已按 `assistant_id` 归属（见 [ADR-0019](docs/adr/0019-memory-ownership-v3-messages-summaries.md)）；
-  其余记忆表仍以群为索引。
+  `diaries`/`milestones`/`corrections`/`lessons` 已按 `assistant_id` 归属（见
+  [ADR-0020](docs/adr/0020-memory-ownership-v4-episodic.md)）；其余记忆表仍以群为索引。
 - 线索激活 v1：`memory_activation.py` 在当前消息命中回忆线索时自动注入最多 4 条
   `group_log` 候选原文（`recalled_history` 块）；群聊只查当前群，主人私聊可跨群，
   非主人私聊不激活（见 [ADR-0010](docs/adr/0010-cue-triggered-memory-activation-v1.md)）。

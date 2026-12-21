@@ -235,6 +235,7 @@ CREATE INDEX IF NOT EXISTS idx_glog_time ON group_log(group_id, created);
 
 CREATE TABLE IF NOT EXISTS diaries (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT   NOT NULL DEFAULT '',
     group_id    INTEGER NOT NULL,
     date        TEXT    NOT NULL,
     text        TEXT    NOT NULL,
@@ -243,12 +244,13 @@ CREATE TABLE IF NOT EXISTS diaries (
     importance  REAL    NOT NULL DEFAULT 0.5,
     late        INTEGER NOT NULL DEFAULT 0,
     created     REAL    NOT NULL,
-    UNIQUE(group_id, date)
+    UNIQUE(assistant_id, group_id, date)
 );
 CREATE INDEX IF NOT EXISTS idx_diaries_group ON diaries(group_id, date);
 
 CREATE TABLE IF NOT EXISTS milestones (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT   NOT NULL DEFAULT '',
     group_id    INTEGER NOT NULL,
     kind        TEXT    NOT NULL,
     text        TEXT    NOT NULL,
@@ -256,12 +258,13 @@ CREATE TABLE IF NOT EXISTS milestones (
     source_ids  TEXT    NOT NULL DEFAULT '[]',
     importance  REAL    NOT NULL DEFAULT 0.6,
     created     REAL    NOT NULL,
-    UNIQUE(group_id, kind)
+    UNIQUE(assistant_id, group_id, kind)
 );
 CREATE INDEX IF NOT EXISTS idx_milestones_group ON milestones(group_id, occurred_at);
 
 CREATE TABLE IF NOT EXISTS corrections (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT    NOT NULL DEFAULT '',
     group_id     INTEGER NOT NULL,
     before       TEXT    NOT NULL DEFAULT '',
     after        TEXT    NOT NULL DEFAULT '',
@@ -278,6 +281,7 @@ CREATE INDEX IF NOT EXISTS idx_corrections_group ON corrections(group_id, status
 
 CREATE TABLE IF NOT EXISTS lessons (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id  TEXT    NOT NULL DEFAULT '',
     group_id      INTEGER NOT NULL,
     text          TEXT    NOT NULL,
     topic         TEXT    NOT NULL DEFAULT '',
@@ -419,6 +423,73 @@ with _LOCK, _CONN:
     _CONN.execute(
         "CREATE INDEX IF NOT EXISTS idx_summary_owner"
         " ON summaries(assistant_id, group_id, id)"
+    )
+    # 情景记忆：日记/里程碑带旧的 UNIQUE(group_id, ...) 约束，必须重建以纳入所有者。
+    _dcols = [r["name"] for r in _CONN.execute("PRAGMA table_info(diaries)").fetchall()]
+    if "assistant_id" not in _dcols:
+        _CONN.execute("DROP TABLE IF EXISTS diaries_new")
+        _CONN.execute(
+            "CREATE TABLE diaries_new ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, assistant_id TEXT NOT NULL DEFAULT '',"
+            "group_id INTEGER NOT NULL, date TEXT NOT NULL, text TEXT NOT NULL,"
+            "source_from INTEGER NOT NULL DEFAULT 0, source_to INTEGER NOT NULL DEFAULT 0,"
+            "importance REAL NOT NULL DEFAULT 0.5, late INTEGER NOT NULL DEFAULT 0,"
+            "created REAL NOT NULL, UNIQUE(assistant_id, group_id, date))"
+        )
+        _CONN.execute(
+            "INSERT INTO diaries_new(assistant_id,id,group_id,date,text,source_from,source_to,"
+            "importance,late,created) SELECT ?,id,group_id,date,text,source_from,source_to,"
+            "importance,late,created FROM diaries",
+            (ASSISTANT_ID,),
+        )
+        _CONN.execute("DROP TABLE diaries")
+        _CONN.execute("ALTER TABLE diaries_new RENAME TO diaries")
+        _CONN.execute("CREATE INDEX IF NOT EXISTS idx_diaries_group ON diaries(group_id, date)")
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_diaries_owner ON diaries(assistant_id, group_id, date)"
+    )
+    _mcols_ep = [r["name"] for r in _CONN.execute("PRAGMA table_info(milestones)").fetchall()]
+    if "assistant_id" not in _mcols_ep:
+        _CONN.execute("DROP TABLE IF EXISTS milestones_new")
+        _CONN.execute(
+            "CREATE TABLE milestones_new ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, assistant_id TEXT NOT NULL DEFAULT '',"
+            "group_id INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,"
+            "occurred_at REAL NOT NULL, source_ids TEXT NOT NULL DEFAULT '[]',"
+            "importance REAL NOT NULL DEFAULT 0.6, created REAL NOT NULL,"
+            "UNIQUE(assistant_id, group_id, kind))"
+        )
+        _CONN.execute(
+            "INSERT INTO milestones_new(assistant_id,id,group_id,kind,text,occurred_at,"
+            "source_ids,importance,created) SELECT ?,id,group_id,kind,text,occurred_at,"
+            "source_ids,importance,created FROM milestones",
+            (ASSISTANT_ID,),
+        )
+        _CONN.execute("DROP TABLE milestones")
+        _CONN.execute("ALTER TABLE milestones_new RENAME TO milestones")
+        _CONN.execute(
+            "CREATE INDEX IF NOT EXISTS idx_milestones_group"
+            " ON milestones(group_id, occurred_at)"
+        )
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_milestones_owner"
+        " ON milestones(assistant_id, group_id, occurred_at)"
+    )
+    _ccols = [r["name"] for r in _CONN.execute("PRAGMA table_info(corrections)").fetchall()]
+    if "assistant_id" not in _ccols:
+        _CONN.execute("ALTER TABLE corrections ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
+    _CONN.execute("UPDATE corrections SET assistant_id=? WHERE assistant_id=''", (ASSISTANT_ID,))
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_corrections_owner"
+        " ON corrections(assistant_id, group_id, status)"
+    )
+    _lcols_ep = [r["name"] for r in _CONN.execute("PRAGMA table_info(lessons)").fetchall()]
+    if "assistant_id" not in _lcols_ep:
+        _CONN.execute("ALTER TABLE lessons ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
+    _CONN.execute("UPDATE lessons SET assistant_id=? WHERE assistant_id=''", (ASSISTANT_ID,))
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_lessons_owner"
+        " ON lessons(assistant_id, group_id, pinned, id)"
     )
 
 
