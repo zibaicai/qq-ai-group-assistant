@@ -30,3 +30,4 @@
 | [记忆所有权-v2-群聊日志.md](记忆所有权-v2-群聊日志.md) | group_log 按 assistant_id 归属与清理 |
 | [记忆所有权-v3-对话与摘要.md](记忆所有权-v3-对话与摘要.md) | messages/summaries 按 assistant_id 归属 |
 | [记忆所有权-v4-情景记忆.md](记忆所有权-v4-情景记忆.md) | 日记/里程碑/纠错/教训按 assistant_id 归属 |
+| [记忆所有权-v5-核心记忆与规则.md](记忆所有权-v5-核心记忆与规则.md) | core_memory/learned_rules 按 assistant_id 归属 |

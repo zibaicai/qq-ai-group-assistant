@@ -201,6 +201,7 @@ CREATE INDEX IF NOT EXISTS idx_links_a ON fact_links(group_id, a_id);
 CREATE INDEX IF NOT EXISTS idx_links_b ON fact_links(group_id, b_id);
 CREATE TABLE IF NOT EXISTS core_memory (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT NOT NULL DEFAULT '',
     group_id INTEGER NOT NULL,
     text     TEXT    NOT NULL,
     kind     TEXT    NOT NULL DEFAULT 'rule',
@@ -294,6 +295,7 @@ CREATE INDEX IF NOT EXISTS idx_lessons_group ON lessons(group_id, pinned, id);
 
 CREATE TABLE IF NOT EXISTS learned_rules (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id     TEXT    NOT NULL DEFAULT '',
     group_id         INTEGER NOT NULL,
     scope            TEXT    NOT NULL DEFAULT 'group',
     user_id          INTEGER NOT NULL DEFAULT 0,
@@ -490,6 +492,22 @@ with _LOCK, _CONN:
     _CONN.execute(
         "CREATE INDEX IF NOT EXISTS idx_lessons_owner"
         " ON lessons(assistant_id, group_id, pinned, id)"
+    )
+    _cmcols = [r["name"] for r in _CONN.execute("PRAGMA table_info(core_memory)").fetchall()]
+    if "assistant_id" not in _cmcols:
+        _CONN.execute("ALTER TABLE core_memory ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
+    _CONN.execute("UPDATE core_memory SET assistant_id=? WHERE assistant_id=''", (ASSISTANT_ID,))
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_core_owner"
+        " ON core_memory(assistant_id, group_id, id)"
+    )
+    _rlcols = [r["name"] for r in _CONN.execute("PRAGMA table_info(learned_rules)").fetchall()]
+    if "assistant_id" not in _rlcols:
+        _CONN.execute("ALTER TABLE learned_rules ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
+    _CONN.execute("UPDATE learned_rules SET assistant_id=? WHERE assistant_id=''", (ASSISTANT_ID,))
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_learned_rules_owner"
+        " ON learned_rules(assistant_id, group_id, status, scope, user_id)"
     )
 
 

@@ -24,5 +24,6 @@
 | [0018](0018-memory-ownership-v2-group-log.md) | 记忆所有权 v2（群聊日志归属助手） | Accepted |
 | [0019](0019-memory-ownership-v3-messages-summaries.md) | 记忆所有权 v3（对话消息与摘要归属助手） | Accepted |
 | [0020](0020-memory-ownership-v4-episodic.md) | 记忆所有权 v4（情景记忆归属助手） | Accepted |
+| [0021](0021-memory-ownership-v5-core-rules.md) | 记忆所有权 v5（核心记忆与已批准规则） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

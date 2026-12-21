@@ -290,57 +290,66 @@ CORE_MAX = 8
 
 
 def core_add(group_id: int, text: str, kind: str = "rule",
-             now: float | None = None) -> dict[str, Any] | None:
+             now: float | None = None,
+             assistant_id: str | None = None) -> dict[str, Any] | None:
     """写入一条核心记忆；超出上限时淘汰最旧的未置顶项。"""
     text = (text or "").strip()[:200]
     if not text:
         return None
     stamp = time.time() if now is None else now
+    aid = _aid(assistant_id)
     with _LOCK, _CONN:
         dup = _CONN.execute(
-            "SELECT id FROM core_memory WHERE group_id=? AND text=? LIMIT 1",
-            (group_id, text),
+            "SELECT id FROM core_memory WHERE assistant_id=? AND group_id=? AND text=? LIMIT 1",
+            (aid, group_id, text),
         ).fetchone()
         if dup:
             return {"id": int(dup["id"]), "text": text, "duplicate": True}
         cur = _CONN.execute(
-            "INSERT INTO core_memory(group_id,text,kind,pinned,created,updated)"
-            " VALUES (?,?,?,1,?,?)",
-            (group_id, text, kind, stamp, stamp),
+            "INSERT INTO core_memory(assistant_id,group_id,text,kind,pinned,created,updated)"
+            " VALUES (?,?,?,?,1,?,?)",
+            (aid, group_id, text, kind, stamp, stamp),
         )
         new_id = int(cur.lastrowid)
         extra = _CONN.execute(
-            "SELECT id FROM core_memory WHERE group_id=? ORDER BY id ASC", (group_id,)
+            "SELECT id FROM core_memory WHERE assistant_id=? AND group_id=? ORDER BY id ASC",
+            (aid, group_id),
         ).fetchall()
         for row in extra[: max(0, len(extra) - CORE_MAX)]:
-            _CONN.execute("DELETE FROM core_memory WHERE id=?", (row["id"],))
+            _CONN.execute(
+                "DELETE FROM core_memory WHERE id=? AND assistant_id=?", (row["id"], aid)
+            )
     return {"id": new_id, "text": text, "duplicate": False}
 
 
-def core_list(group_id: int, limit: int = CORE_MAX) -> list[str]:
+def core_list(group_id: int, limit: int = CORE_MAX,
+              assistant_id: str | None = None) -> list[str]:
     with _LOCK:
         rows = _CONN.execute(
-            "SELECT text FROM core_memory WHERE group_id=? ORDER BY id ASC LIMIT ?",
-            (group_id, max(1, limit)),
+            "SELECT text FROM core_memory WHERE assistant_id=? AND group_id=?"
+            " ORDER BY id ASC LIMIT ?",
+            (_aid(assistant_id), group_id, max(1, limit)),
         ).fetchall()
     return [r["text"] for r in rows]
 
 
-def core_remove(group_id: int, keyword: str) -> int:
+def core_remove(group_id: int, keyword: str,
+                assistant_id: str | None = None) -> int:
     keyword = (keyword or "").strip()
     if not keyword:
         return 0
     with _LOCK, _CONN:
         cur = _CONN.execute(
-            "DELETE FROM core_memory WHERE group_id=? AND text LIKE ?",
-            (group_id, f"%{keyword}%"),
+            "DELETE FROM core_memory WHERE assistant_id=? AND group_id=? AND text LIKE ?",
+            (_aid(assistant_id), group_id, f"%{keyword}%"),
         )
         return cur.rowcount
 
 
-def core_stats(group_id: int) -> dict[str, int]:
+def core_stats(group_id: int, assistant_id: str | None = None) -> dict[str, int]:
     with _LOCK:
         c = _CONN.execute(
-            "SELECT COUNT(*) c FROM core_memory WHERE group_id=?", (group_id,)
+            "SELECT COUNT(*) c FROM core_memory WHERE assistant_id=? AND group_id=?",
+            (_aid(assistant_id), group_id),
         ).fetchone()["c"]
     return {"core": int(c), "max": CORE_MAX}
