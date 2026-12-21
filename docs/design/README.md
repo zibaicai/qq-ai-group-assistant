@@ -32,3 +32,4 @@
 | [记忆所有权-v4-情景记忆.md](记忆所有权-v4-情景记忆.md) | 日记/里程碑/纠错/教训按 assistant_id 归属 |
 | [记忆所有权-v5-核心记忆与规则.md](记忆所有权-v5-核心记忆与规则.md) | core_memory/learned_rules 按 assistant_id 归属 |
 | [自我反思成长闭环-v1.md](自我反思成长闭环-v1.md) | 反思素材→提案→主人批准→历史/回滚 |
+| [记忆所有权-v6-媒体记忆.md](记忆所有权-v6-媒体记忆.md) | image_index/sticker_sends 按 assistant_id 归属 |

@@ -345,6 +345,7 @@ CREATE INDEX IF NOT EXISTS idx_learned_rules_group
 
 CREATE TABLE IF NOT EXISTS image_index (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT  NOT NULL DEFAULT '',
     group_id   INTEGER NOT NULL,
     msg_id     INTEGER NOT NULL DEFAULT 0,
     user_id    INTEGER NOT NULL DEFAULT 0,
@@ -361,6 +362,7 @@ CREATE INDEX IF NOT EXISTS idx_img_msg ON image_index(msg_id);
 
 CREATE TABLE IF NOT EXISTS sticker_sends (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT NOT NULL DEFAULT '',
     group_id INTEGER NOT NULL,
     sticker  TEXT    NOT NULL,
     ts       REAL    NOT NULL
@@ -539,6 +541,21 @@ with _LOCK, _CONN:
     _CONN.execute(
         "CREATE INDEX IF NOT EXISTS idx_learned_rules_owner"
         " ON learned_rules(assistant_id, group_id, status, scope, user_id)"
+    )
+    _icols = [r["name"] for r in _CONN.execute("PRAGMA table_info(image_index)").fetchall()]
+    if "assistant_id" not in _icols:
+        _CONN.execute("ALTER TABLE image_index ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
+    _CONN.execute("UPDATE image_index SET assistant_id=? WHERE assistant_id=''", (ASSISTANT_ID,))
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_img_owner ON image_index(assistant_id, group_id, id)"
+    )
+    _stcols = [r["name"] for r in _CONN.execute("PRAGMA table_info(sticker_sends)").fetchall()]
+    if "assistant_id" not in _stcols:
+        _CONN.execute("ALTER TABLE sticker_sends ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
+    _CONN.execute("UPDATE sticker_sends SET assistant_id=? WHERE assistant_id=''", (ASSISTANT_ID,))
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_sticker_sends_owner"
+        " ON sticker_sends(assistant_id, group_id, ts)"
     )
 
 

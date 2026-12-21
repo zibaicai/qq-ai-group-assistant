@@ -1,72 +1,88 @@
-"""图片索引：只存元数据与看过后的描述（caption），不存图片字节。"""
+"""图片索引：只存元数据与看过后的描述（caption），不存图片字节。按 assistant_id 归属。"""
 from __future__ import annotations
 
 import time
 from typing import Any
 
+import config
 from store.db import _CONN, _LOCK
 
 CAPTION_TTL = 7 * 86400
 
 
+def _aid(assistant_id: str | None = None) -> str:
+    return str(assistant_id or config.ASSISTANT_ID)
+
+
 def add(group_id: int, msg_id: int, user_id: int, nick: str, url: str,
-        kind: str = "image", now: float | None = None) -> int:
+        kind: str = "image", now: float | None = None,
+        assistant_id: str | None = None) -> int:
     stamp = time.time() if now is None else now
     with _LOCK, _CONN:
         cur = _CONN.execute(
-            "INSERT INTO image_index(group_id,msg_id,user_id,nick,url,kind,created)"
-            " VALUES (?,?,?,?,?,?,?)",
-            (int(group_id), int(msg_id or 0), int(user_id), nick or "", url or "",
-             kind, stamp),
+            "INSERT INTO image_index(assistant_id,group_id,msg_id,user_id,nick,url,kind,created)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (_aid(assistant_id), int(group_id), int(msg_id or 0), int(user_id),
+             nick or "", url or "", kind, stamp),
         )
         return int(cur.lastrowid)
 
 
-def get(image_id: int) -> dict[str, Any] | None:
+def get(image_id: int, assistant_id: str | None = None) -> dict[str, Any] | None:
     with _LOCK:
         row = _CONN.execute(
-            "SELECT * FROM image_index WHERE id=?", (int(image_id),)
+            "SELECT * FROM image_index WHERE id=? AND assistant_id=?",
+            (int(image_id), _aid(assistant_id)),
         ).fetchone()
     return dict(row) if row else None
 
 
-def recent(group_id: int, limit: int = 10) -> list[dict[str, Any]]:
+def recent(group_id: int, limit: int = 10,
+           assistant_id: str | None = None) -> list[dict[str, Any]]:
     with _LOCK:
         rows = _CONN.execute(
-            "SELECT * FROM image_index WHERE group_id=? ORDER BY created DESC, id DESC LIMIT ?",
-            (group_id, max(1, limit)),
+            "SELECT * FROM image_index WHERE assistant_id=? AND group_id=?"
+            " ORDER BY created DESC, id DESC LIMIT ?",
+            (_aid(assistant_id), group_id, max(1, limit)),
         ).fetchall()
     return [dict(r) for r in rows]
 
 
-def set_caption(image_id: int, caption: str, now: float | None = None) -> bool:
+def set_caption(image_id: int, caption: str, now: float | None = None,
+                assistant_id: str | None = None) -> bool:
     caption = (caption or "").strip()
     if not caption:
         return False
     stamp = time.time() if now is None else now
     with _LOCK, _CONN:
         cur = _CONN.execute(
-            "UPDATE image_index SET caption=?, caption_at=?, viewed_at=? WHERE id=?",
-            (caption[:500], stamp, stamp, int(image_id)),
+            "UPDATE image_index SET caption=?, caption_at=?, viewed_at=?"
+            " WHERE id=? AND assistant_id=?",
+            (caption[:500], stamp, stamp, int(image_id), _aid(assistant_id)),
         )
         return cur.rowcount > 0
 
 
-def mark_viewed(image_id: int, now: float | None = None) -> None:
+def mark_viewed(image_id: int, now: float | None = None,
+                assistant_id: str | None = None) -> None:
     stamp = time.time() if now is None else now
     with _LOCK, _CONN:
-        _CONN.execute("UPDATE image_index SET viewed_at=? WHERE id=?", (stamp, int(image_id)))
+        _CONN.execute(
+            "UPDATE image_index SET viewed_at=? WHERE id=? AND assistant_id=?",
+            (stamp, int(image_id), _aid(assistant_id)),
+        )
 
 
 def recent_unique_for_user(group_id: int, user_id: int, window: float = 90.0,
-                           now: float | None = None) -> str | None:
+                           now: float | None = None,
+                           assistant_id: str | None = None) -> str | None:
     """90 秒内该用户发过「唯一一条、且只有一张图」的消息时，返回它的 url。"""
     stamp = time.time() if now is None else now
     with _LOCK:
         rows = _CONN.execute(
-            "SELECT id, msg_id, url FROM image_index WHERE group_id=? AND user_id=?"
-            " AND created>=? ORDER BY created DESC",
-            (group_id, user_id, stamp - window),
+            "SELECT id, msg_id, url FROM image_index WHERE assistant_id=? AND group_id=?"
+            " AND user_id=? AND created>=? ORDER BY created DESC",
+            (_aid(assistant_id), group_id, user_id, stamp - window),
         ).fetchall()
     if not rows:
         return None
@@ -74,45 +90,50 @@ def recent_unique_for_user(group_id: int, user_id: int, window: float = 90.0,
     if len(msg_ids) != 1:
         return None
     if len(rows) != 1:
-        return None  # 同一条消息里多张图，不算「唯一单图」
+        return None
     return rows[0]["url"]
 
 
-def cleanup_expired(now: float | None = None, ttl: int = CAPTION_TTL) -> int:
-    """caption 满 7 天：描述和索引一起删。"""
+def cleanup_expired(now: float | None = None, ttl: int = CAPTION_TTL,
+                    assistant_id: str | None = None) -> int:
     stamp = time.time() if now is None else now
     with _LOCK, _CONN:
         cur = _CONN.execute(
-            "DELETE FROM image_index WHERE caption_at IS NOT NULL AND caption_at < ?",
-            (stamp - ttl,),
+            "DELETE FROM image_index WHERE assistant_id=? AND caption_at IS NOT NULL"
+            " AND caption_at < ?",
+            (_aid(assistant_id), stamp - ttl),
         )
         return cur.rowcount
 
 
-def cleanup_orphans(group_id: int) -> int:
+def cleanup_orphans(group_id: int, assistant_id: str | None = None) -> int:
     """group_log 里已不存在的消息，对应的图片索引也删。"""
+    aid = _aid(assistant_id)
     with _LOCK, _CONN:
         cur = _CONN.execute(
-            "DELETE FROM image_index WHERE group_id=? AND msg_id NOT IN"
-            " (SELECT id FROM group_log WHERE group_id=?)",
-            (group_id, group_id),
+            "DELETE FROM image_index WHERE assistant_id=? AND group_id=? AND msg_id NOT IN"
+            " (SELECT id FROM group_log WHERE assistant_id=? AND group_id=?)",
+            (aid, group_id, aid, group_id),
         )
         return cur.rowcount
 
 
-def cleanup_orphans_all() -> int:
+def cleanup_orphans_all(assistant_id: str | None = None) -> int:
+    aid = _aid(assistant_id)
     with _LOCK:
-        rows = _CONN.execute("SELECT DISTINCT group_id FROM image_index").fetchall()
-    return sum(cleanup_orphans(int(r["group_id"])) for r in rows)
+        rows = _CONN.execute(
+            "SELECT DISTINCT group_id FROM image_index WHERE assistant_id=?", (aid,)
+        ).fetchall()
+    return sum(cleanup_orphans(int(r["group_id"]), assistant_id=aid) for r in rows)
 
 
-def evict_oldest(limit: int = 1) -> int:
-    """磁盘紧张时从旧到新删掉带描述的索引。"""
+def evict_oldest(limit: int = 1, assistant_id: str | None = None) -> int:
+    aid = _aid(assistant_id)
     with _LOCK, _CONN:
         rows = _CONN.execute(
-            "SELECT id FROM image_index WHERE caption_at IS NOT NULL"
+            "SELECT id FROM image_index WHERE assistant_id=? AND caption_at IS NOT NULL"
             " ORDER BY caption_at ASC, id ASC LIMIT ?",
-            (max(1, limit),),
+            (aid, max(1, limit)),
         ).fetchall()
         ids = [int(r["id"]) for r in rows]
         if not ids:
@@ -122,10 +143,11 @@ def evict_oldest(limit: int = 1) -> int:
         return cur.rowcount
 
 
-def stats() -> dict[str, int]:
+def stats(assistant_id: str | None = None) -> dict[str, int]:
     with _LOCK:
         row = _CONN.execute(
             "SELECT COUNT(*) c, SUM(CASE WHEN caption<>'' THEN 1 ELSE 0 END) cap"
-            " FROM image_index"
+            " FROM image_index WHERE assistant_id=?",
+            (_aid(assistant_id),),
         ).fetchone()
     return {"images": int(row["c"] or 0), "captions": int(row["cap"] or 0)}

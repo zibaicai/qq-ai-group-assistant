@@ -26,5 +26,6 @@
 | [0020](0020-memory-ownership-v4-episodic.md) | 记忆所有权 v4（情景记忆归属助手） | Accepted |
 | [0021](0021-memory-ownership-v5-core-rules.md) | 记忆所有权 v5（核心记忆与已批准规则） | Accepted |
 | [0022](0022-self-reflection-growth-loop-v1.md) | 自我反思成长闭环 v1（主人确认制） | Accepted |
+| [0023](0023-memory-ownership-v6-media-memory.md) | 记忆所有权 v6（图片索引与表情包发送记录） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。
