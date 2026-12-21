@@ -60,6 +60,8 @@ LOCAL_ROOTS = {p.stem for p in ROOT.glob("*.py")} | {
     p.name for p in ROOT.iterdir() if p.is_dir() and (p / "__init__.py").exists()
     and p.name not in {"tests", "scripts"}
 }
+# persona_local.py 是 gitignore 的本机可选人设；CI 全新检出中不存在，但 persona.py 允许导入它。
+LOCAL_ROOTS.add("persona_local")
 
 
 def imports_of(path: pathlib.Path) -> list[tuple[str, int]]:
