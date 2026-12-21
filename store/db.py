@@ -220,6 +220,37 @@ CREATE TABLE IF NOT EXISTS assistant_self (
     PRIMARY KEY (assistant_id, key)
 );
 
+CREATE TABLE IF NOT EXISTS assistant_self_history (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id  TEXT    NOT NULL,
+    field         TEXT    NOT NULL,
+    old_value     TEXT    NOT NULL,
+    new_value     TEXT    NOT NULL,
+    reason        TEXT    NOT NULL DEFAULT '',
+    reflection_id INTEGER,
+    changed_by    INTEGER NOT NULL DEFAULT 0,
+    changed_at    REAL    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_self_history
+    ON assistant_self_history(assistant_id, field, id);
+
+CREATE TABLE IF NOT EXISTS self_reflections (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id   TEXT    NOT NULL,
+    field          TEXT    NOT NULL,
+    base_value     TEXT    NOT NULL,
+    proposed_value TEXT    NOT NULL,
+    reason         TEXT    NOT NULL DEFAULT '',
+    evidence       TEXT    NOT NULL DEFAULT '',
+    status         TEXT    NOT NULL DEFAULT 'proposed',
+    proposed_by    INTEGER NOT NULL DEFAULT 0,
+    created_at     REAL    NOT NULL,
+    decided_at     REAL,
+    decided_by     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_self_reflections
+    ON self_reflections(assistant_id, status, id);
+
 CREATE TABLE IF NOT EXISTS group_log (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     assistant_id TEXT NOT NULL DEFAULT '',  -- 记忆所有者；group_id 是来源场景

@@ -323,6 +323,17 @@ def recent_lessons(group_id: int, limit: int = 3,
     return [dict(r) for r in rows]
 
 
+def recent_lessons_any(limit: int = 5, assistant_id: str | None = None) -> list[dict[str, Any]]:
+    """跨群取最近教训（给反思素材用；调用方负责权限）。"""
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT id, group_id, text, topic FROM lessons WHERE assistant_id=?"
+            " ORDER BY id DESC LIMIT ?",
+            (_aid(assistant_id), max(1, min(int(limit), 50))),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
 def lesson_search(group_id: int, keyword: str, limit: int = 3,
                   assistant_id: str | None = None) -> list[dict[str, Any]]:
     kw = (keyword or "").strip()

@@ -80,6 +80,10 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   （见 [ADR-0015](docs/adr/0015-extract-group-scene-adapter.md)）。
 - 群场景专属面：四个群专用工具在 `scene_group_tools.py`，群专属核心块在
   `scene_group_blocks.py`；通用工具/块不再包含它们（见 [ADR-0016](docs/adr/0016-scene-group-surface-extraction.md)）。
+- 自我成长闭环 v1：`self_reflections`（提案）+ `assistant_self_history`（历史）+
+  仅主人私聊的 `reflect_self / propose_self_update / approve_self_update /
+  reject_self_update / list_* / rollback_self_update`；主人确认后才写入自我
+  （见 [ADR-0022](docs/adr/0022-self-reflection-growth-loop-v1.md)）。
 
 ## 2. 硬规则（可执行）
 

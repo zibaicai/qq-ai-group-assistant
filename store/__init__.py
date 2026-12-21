@@ -25,6 +25,7 @@ from store.relations import get_social, save_social, social_stats
 from store import identities as identity_store
 from store import assistant_self as assistant_self_store
 from store import rules as rules_store
+from store import self_reflection as self_reflection_store
 from store import addresses as address_store
 from store import user_aliases as user_alias_store
 from store import group_log as group_log_store
@@ -53,6 +54,7 @@ __all__ = [
     "identity_store",
     "assistant_self_store",
     "rules_store",
+    "self_reflection_store",
     "address_store",
     "user_alias_store",
     "group_log_store",

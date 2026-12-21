@@ -3,7 +3,8 @@
 - 存储：store.assistant_self_store（assistant_self 表），按 ASSISTANT_ID 归属；
 - 默认内容：DEFAULTS（只是起点，不是不可变的角色卡）；
 - 与 group_id 无关：群聊/私聊/未来场景都读取同一份自我；
-- 修改：由调用方通过 save_value() 写入（未来只允许反思或主人确认的路径）。
+- 修改：主人通过 update_self 直接写，或自我反思提案经主人批准后写；
+  每次有效修改都记录到 assistant_self_history。
 """
 from __future__ import annotations
 
@@ -57,15 +58,27 @@ def load(assistant_id: str | None = None) -> dict[str, str]:
     return merged
 
 
-def save_value(key: str, value: str, assistant_id: str | None = None) -> bool:
-    """保存一项自我认识；仅允许 DEFAULTS 中的键。空字符串表示有意留空。"""
+def save_value(key: str, value: str, assistant_id: str | None = None, *,
+               reason: str = "", reflection_id: int | None = None,
+               changed_by: int = 0) -> bool:
+    """保存一项自我认识并记录历史；仅允许 DEFAULTS 中的键。空字符串表示有意留空。"""
     if key not in DEFAULTS:
         return False
     text = str(value or "").strip()
     if len(text) > 2000:
         text = text[:2000]
+    aid = _assistant_id(assistant_id)
+    old_value = str(load(aid).get(key) or "")
     try:
-        store.assistant_self_store.set_value(_assistant_id(assistant_id), key, text)
+        store.assistant_self_store.set_value(aid, key, text)
+        if old_value != text:
+            try:
+                store.self_reflection_store.add_history(
+                    aid, key, old_value, text, reason=reason,
+                    reflection_id=reflection_id, changed_by=changed_by,
+                )
+            except Exception as exc:  # noqa: BLE001
+                print(f"[self] history failed: {type(exc).__name__}", flush=True)
     except Exception as exc:  # noqa: BLE001
         print(f"[self] save failed: {type(exc).__name__}", flush=True)
         return False

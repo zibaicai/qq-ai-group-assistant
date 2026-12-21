@@ -39,6 +39,7 @@ def update_self(args: dict, ctx: ToolContext) -> str:
     value = str(args.get("value") or "").strip()
     if len(value) > 2000:
         return "太长了，收短一点。"
-    if not self_profile.save_value(field, value):
+    if not self_profile.save_value(field, value, reason="主人直接更新",
+                                    changed_by=int(ctx.user_id or 0)):
         return "没写进去。"
     return f"好，我把自己的「{self_profile.LABELS.get(field, field)}」更新了。"

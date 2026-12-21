@@ -13,6 +13,8 @@ AID = "selftest-self-profile"
 def clean() -> None:
     with store._LOCK, store._CONN:
         store._CONN.execute("DELETE FROM assistant_self WHERE assistant_id=?", (AID,))
+        store._CONN.execute("DELETE FROM assistant_self_history WHERE assistant_id=?", (AID,))
+        store._CONN.execute("DELETE FROM self_reflections WHERE assistant_id=?", (AID,))
 
 
 def main() -> None:
