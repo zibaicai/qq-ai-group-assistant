@@ -394,6 +394,18 @@ CREATE TABLE IF NOT EXISTS sticker_sends (
     ts       REAL    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sticker_sends_group ON sticker_sends(group_id, ts);
+
+CREATE TABLE IF NOT EXISTS sticker_feedback (
+    assistant_id TEXT    NOT NULL DEFAULT '',
+    group_id     INTEGER NOT NULL,
+    sticker      TEXT    NOT NULL,
+    good         INTEGER NOT NULL DEFAULT 0,
+    bad          INTEGER NOT NULL DEFAULT 0,
+    disabled     INTEGER NOT NULL DEFAULT 0,
+    note         TEXT    NOT NULL DEFAULT '',
+    updated      REAL    NOT NULL,
+    PRIMARY KEY (assistant_id, group_id, sticker)
+);
 """
 
 with _CONN:

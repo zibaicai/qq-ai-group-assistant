@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from typing import Any
 
 import config
 from store.db import _CONN, _LOCK
@@ -58,3 +59,59 @@ def cleanup(now: float | None = None, days: int = 7,
             (_aid(assistant_id), stamp - days * 86400),
         )
         return cur.rowcount
+
+
+def feedback_get(group_id: int, sticker: str,
+                 assistant_id: str | None = None) -> dict[str, Any] | None:
+    with _LOCK:
+        row = _CONN.execute(
+            "SELECT * FROM sticker_feedback WHERE assistant_id=? AND group_id=? AND sticker=?",
+            (_aid(assistant_id), int(group_id), str(sticker)),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def feedback_disabled(group_id: int, sticker: str,
+                      assistant_id: str | None = None) -> bool:
+    rec = feedback_get(group_id, sticker, assistant_id=assistant_id)
+    return bool(rec and rec.get("disabled"))
+
+
+def feedback_record(group_id: int, sticker: str, verdict: str, *,
+                    note: str = "", by_owner: bool = False,
+                    now: float | None = None,
+                    assistant_id: str | None = None) -> dict[str, Any]:
+    """记录群内反馈；普通成员的 bad 达到 2 次或主人 1 次 bad 时按群禁用。"""
+    aid = _aid(assistant_id)
+    stamp = time.time() if now is None else float(now)
+    rec = feedback_get(group_id, sticker, assistant_id=aid) or {
+        "good": 0, "bad": 0, "disabled": 0, "note": ""
+    }
+    good, bad, disabled = int(rec["good"]), int(rec["bad"]), int(rec["disabled"])
+    text = str(rec.get("note") or "")
+    if verdict == "good":
+        good += 1
+    elif verdict == "bad":
+        bad += 1
+        text = str(note or "")[:120] or text
+        if by_owner or bad >= 2:
+            disabled = 1
+    with _LOCK, _CONN:
+        _CONN.execute(
+            "INSERT INTO sticker_feedback(assistant_id,group_id,sticker,good,bad,disabled,note,updated)"
+            " VALUES (?,?,?,?,?,?,?,?)"
+            " ON CONFLICT(assistant_id,group_id,sticker) DO UPDATE SET"
+            " good=excluded.good, bad=excluded.bad, disabled=excluded.disabled,"
+            " note=excluded.note, updated=excluded.updated",
+            (aid, int(group_id), str(sticker), good, bad, disabled, text, stamp),
+        )
+    return {"good": good, "bad": bad, "disabled": disabled, "note": text}
+
+
+def feedback_clear(group_id: int, sticker: str,
+                   assistant_id: str | None = None) -> None:
+    with _LOCK, _CONN:
+        _CONN.execute(
+            "DELETE FROM sticker_feedback WHERE assistant_id=? AND group_id=? AND sticker=?",
+            (_aid(assistant_id), int(group_id), str(sticker)),
+        )

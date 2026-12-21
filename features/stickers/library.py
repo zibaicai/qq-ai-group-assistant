@@ -55,6 +55,26 @@ def _norm(text: Any) -> str:
     return re.sub(r"\s+", "", str(text or "")).casefold()
 
 
+def _char_cosine(a: str, b: str) -> float:
+    """轻量字符 unigram+bigram 余弦相似度（零依赖的本地向量回退）。"""
+    def vec(s: str) -> dict[str, int]:
+        s = _norm(s)
+        out: dict[str, int] = {}
+        for i, ch in enumerate(s):
+            out[ch] = out.get(ch, 0) + 1
+            if i + 1 < len(s):
+                bg = s[i:i + 2]
+                out[bg] = out.get(bg, 0) + 1
+        return out
+    va, vb = vec(a), vec(b)
+    if not va or not vb:
+        return 0.0
+    dot = sum(v * vb.get(k, 0) for k, v in va.items())
+    na = sum(v * v for v in va.values()) ** 0.5
+    nb = sum(v * v for v in vb.values()) ** 0.5
+    return dot / (na * nb) if na and nb else 0.0
+
+
 def _as_list(value: Any) -> list[str]:
     if value is None:
         return []
@@ -251,8 +271,11 @@ def search(query: str = "", limit: int = 8) -> list[dict[str, Any]]:
             variants = _variants(tok)
             if any(v and v in hay for v in variants):
                 score += 1
+        cos = _char_cosine(str(query or ""), hay)
         if score:
-            scored.append((score, e))
+            scored.append((score + cos, e))
+        elif cos >= 0.16:
+            scored.append((cos, e))
     scored.sort(key=lambda x: (-x[0], not x[1].get("verified"), str(x[1].get("id") or "")))
     return [e for _, e in scored[:max(1, min(int(limit), 20))]]
 
@@ -327,7 +350,8 @@ def _variants(tag: str, alias_map: dict[str, str] | None = None,
 def choose(tag: str, group_id: int, now: float | None = None) -> tuple[dict[str, Any] | None, str]:
     stamp = time.time() if now is None else now
     variants = _variants(tag)
-    matches = [e for e in available() if e["_tags"] & variants]
+    matches = [e for e in available() if e["_tags"] & variants
+               and not store.sticker_log_store.feedback_disabled(int(group_id), entry_key(e))]
     if not matches:
         return None, f"没有匹配「{tag}」的已验证表情"
     recent = store.sticker_log_store.keys_since(
@@ -342,6 +366,8 @@ def choose(tag: str, group_id: int, now: float | None = None) -> tuple[dict[str,
 def gate(group_id: int, entry: dict[str, Any], now: float | None = None) -> tuple[bool, str]:
     stamp = time.time() if now is None else now
     key = entry.get("_key") or entry.get("id") or ""
+    if store.sticker_log_store.feedback_disabled(int(group_id), key):
+        return False, "这个群不喜欢这张表情"
     last = store.sticker_log_store.last_any(int(group_id))
     if last and stamp - last < config.STICKER_COOLDOWN_SEC:
         return False, f"冷却中（还要 {int(config.STICKER_COOLDOWN_SEC - (stamp - last))} 秒）"
@@ -351,6 +377,31 @@ def gate(group_id: int, entry: dict[str, Any], now: float | None = None) -> tupl
     if key in store.sticker_log_store.keys_since(int(group_id), stamp - config.STICKER_DUP_TTL):
         return False, "同图 24 小时内已发过"
     return True, ""
+
+
+def apply_feedback(sticker_id: str, group_id: int, verdict: str, note: str = "",
+                   by_owner: bool = False, now: float | None = None) -> tuple[bool, str]:
+    entry = find_entry(sticker_id)
+    if not entry:
+        return False, "没有这张表情。"
+    verdict = str(verdict or "").strip().lower()
+    if verdict not in ("good", "bad"):
+        return False, "verdict 只能是 good 或 bad。"
+    rec = store.sticker_log_store.feedback_record(
+        int(group_id), entry_key(entry), verdict, note=str(note or "")[:120],
+        by_owner=bool(by_owner), now=now,
+    )
+    if verdict == "bad" and rec.get("disabled"):
+        return True, "已记住：这个群以后不再用这张表情。"
+    return True, "已记下这个群对这张表情的反馈。"
+
+
+def clear_feedback(sticker_id: str, group_id: int) -> tuple[bool, str]:
+    entry = find_entry(sticker_id)
+    if not entry:
+        return False, "没有这张表情。"
+    store.sticker_log_store.feedback_clear(int(group_id), entry_key(entry))
+    return True, "已清除这个群对这张表情的反馈。"
 
 
 def record_send(group_id: int, entry: dict[str, Any], now: float | None = None) -> None:

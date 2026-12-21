@@ -37,3 +37,4 @@
 | [记忆召回-v3.md](记忆召回-v3.md) | 教训/图片描述、相对日期、统一手动检索 |
 | [规则学习-v2.md](规则学习-v2.md) | trial/questioned/证据/到期与 style_samples |
 | [表情包-P1.md](表情包-P1.md) | search/preview/send、工具图片回传、VLM 自动标注 |
+| [表情包-P2.md](表情包-P2.md) | 群反馈禁用/恢复、字符 n-gram 向量回退 |

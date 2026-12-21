@@ -15,7 +15,7 @@ _LIST_KEYS = ("scenes", "intents", "emotions", "tones", "avoids")
 @tool(
     name="sticker_admin",
     description=(
-        "管理表情包图库（仅主人、且只在主库/云端可用）。action=add/list/pending/verify/disable/enable/tag。"
+        "管理表情包图库（仅主人、且只在主库/云端可用）。action=add/list/pending/verify/disable/enable/tag/clear_feedback。"
         "add 用【最近的图片】里的编号把图收进表情包，可附场景/意图/情绪/语气标签；"
         "未给标签时默认让视觉模型自动标注并标为未确认，需 verify 后才能用于快路；"
         "pending 列出待确认的表情；"
@@ -26,7 +26,7 @@ _LIST_KEYS = ("scenes", "intents", "emotions", "tones", "avoids")
     parameters={
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["add", "list", "pending", "verify", "disable", "enable", "tag"]},
+            "action": {"type": "string", "enum": ["add", "list", "pending", "verify", "disable", "enable", "tag", "clear_feedback"]},
             "auto_tag": {"type": "boolean", "description": "add 用：是否让 VLM 自动标注（未给手动标签时默认 true）"},
             "image_id": {"type": "integer", "description": "add 用：最近图片的编号（【最近的图片】里的 #编号）"},
             "sticker_id": {"type": "string", "description": "verify/disable/enable/tag 用：表情编号"},
@@ -94,8 +94,10 @@ def sticker_admin(args: dict[str, Any], ctx: ToolContext) -> str:
         if not fields:
             return "tag 需要至少一个要改的字段（类别/场景/意图/情绪/语气/描述/反例）。"
         ok, msg = stickers.update_entry(sticker_id, **fields)
+    elif action == "clear_feedback":
+        ok, msg = stickers.clear_feedback(sticker_id, int(ctx.group_id))
     else:
-        return "不认识的 action。可用：add / list / verify / disable / enable / tag"
+        return "不认识的 action。可用：add / list / pending / verify / disable / enable / tag / clear_feedback"
     return f"{'已处理' if ok else '失败'}：{msg}"
 
 
@@ -203,3 +205,32 @@ def send_sticker(args: dict[str, Any], ctx: ToolContext) -> str:
         return f"这次发不了：{why}"
     stickers.queue_send(int(ctx.group_id), int(ctx.user_id), entry.get("_key") or entry.get("id"))
     return f"已安排发送 #{entry.get('id')}；接下来给一句简短文字即可。"
+
+
+@tool(
+    name="sticker_feedback",
+    description=(
+        "记录这个群对刚发过表情的明确反馈。只有当群友明确说“别发这个/不喜欢这张”或"
+        "主动夸这个表情时才调用；不要猜测。verdict=bad 累计 2 次（主人 1 次）后该群停用此图；"
+        "verdict=good 仅记正面反馈。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "sticker_id": {"type": "string", "description": "表情编号"},
+            "verdict": {"type": "string", "enum": ["good", "bad"]},
+            "note": {"type": "string", "description": "可选：群友的原话/原因，≤120 字"},
+        },
+        "required": ["sticker_id", "verdict"],
+    },
+    timeout=5, max_chars=300, scope=("group",),
+)
+def sticker_feedback(args: dict[str, Any], ctx: ToolContext) -> str:
+    sid = str(args.get("sticker_id") or "").strip()
+    if not sid:
+        return "需要 sticker_id。"
+    ok, msg = stickers.apply_feedback(
+        sid, int(ctx.group_id), str(args.get("verdict") or ""),
+        note=str(args.get("note") or ""), by_owner=bool(getattr(ctx, "is_owner", False)),
+    )
+    return msg
