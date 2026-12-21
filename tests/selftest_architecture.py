@@ -51,8 +51,11 @@ def main() -> None:
     arch = (root / "ARCHITECTURE.md").read_text(encoding="utf-8")
     for i in range(1, 16):
         assert f"| A{i} |" in arch, f"ARCHITECTURE.md 缺少规则 A{i}"
+    for i in range(1, 5):
+        assert f"| B{i} |" in arch, f"ARCHITECTURE.md 缺少主体边界 B{i}"
     for rel in ("AGENTS.md", "docs/adr/README.md", "docs/design/README.md",
-                "docs/adr/0005-private-chat-c2c.md", "docs/design/私聊-C2C-设计.md"):
+                "docs/adr/0005-private-chat-c2c.md", "docs/design/私聊-C2C-设计.md",
+                "docs/adr/0006-assistant-capability-scene-boundary.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

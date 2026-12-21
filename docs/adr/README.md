@@ -9,5 +9,6 @@
 | [0003](0003-reasoning-budget-and-retry.md) | 推理模型的回复预算与截断重试 | Accepted |
 | [0004](0004-zero-third-party-dependencies.md) | 零第三方依赖 | Accepted |
 | [0005](0005-private-chat-c2c.md) | QQ 官方 C2C 私聊场景 | Accepted |
+| [0006](0006-assistant-capability-scene-boundary.md) | 助手主体、能力与场景解耦 | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

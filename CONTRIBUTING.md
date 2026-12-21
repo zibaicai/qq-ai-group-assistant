@@ -41,6 +41,11 @@ powershell -ExecutionPolicy Bypass -File scripts\install_git_hooks.ps1
 
 ## 新增一个外置功能模块
 
+先过 ADR-0006 的主体边界：这是她的**能力**（跨场景可复用，不依赖 QQ/群/私聊），
+还是某个**场景适配**（触发、权限、格式、群专用信息）？能力不得按场景写分支或
+import 场景适配器；场景只组合能力。不要扩大 `group_id` 主导、C2C 合成群、
+`is_private` 分叉等旧债务。
+
 完整契约见 `ARCHITECTURE.md` 第 3 节；最小步骤：
 
 1. 在 `features/` 下建包（例如 `features/foo/`），实现 `register()`；在
