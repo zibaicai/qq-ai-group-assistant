@@ -54,7 +54,8 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   细节见 [ADR-0007](docs/adr/0007-self-core-v1.md)。
 - B3 的第一阶段读层已落地：`memory_recall.py` + 仅主人私聊的 `search_group_history`
   可跨群检索保留中的 `group_log`（见 [ADR-0009](docs/adr/0009-cross-scene-group-history-recall.md)）；
-  `group_log` 等存储仍以群为索引，B3 的存储所有权迁移尚未完成。
+  B3 的存储所有权迁移 v1 已开始：`facts`/`fact_links` 已带 `assistant_id` 所有者并按它
+  隔离读写（见 [ADR-0017](docs/adr/0017-memory-ownership-v1-facts.md)）；其余记忆表仍以群为索引。
 - 线索激活 v1：`memory_activation.py` 在当前消息命中回忆线索时自动注入最多 4 条
   `group_log` 候选原文（`recalled_history` 块）；群聊只查当前群，主人私聊可跨群，
   非主人私聊不激活（见 [ADR-0010](docs/adr/0010-cue-triggered-memory-activation-v1.md)）。

@@ -20,5 +20,6 @@
 | [0014](0014-rule-learning-v1.md) | 规则学习 v1（主人批准制） | Accepted |
 | [0015](0015-extract-group-scene-adapter.md) | QQ 群聊场景适配器抽离 | Accepted |
 | [0016](0016-scene-group-surface-extraction.md) | 群场景专属工具与注入块外置 | Accepted |
+| [0017](0017-memory-ownership-v1-facts.md) | 记忆所有权 v1（事实与事实关联归属助手） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

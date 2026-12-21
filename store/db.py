@@ -6,7 +6,7 @@ import threading
 import time
 from typing import Any
 
-from config import DATA_DIR
+from config import ASSISTANT_ID, DATA_DIR
 
 _LOCK = threading.Lock()
 _CONN = sqlite3.connect(DATA_DIR / "agent.db", check_same_thread=False)
@@ -28,6 +28,7 @@ CREATE INDEX IF NOT EXISTS idx_msg_group ON messages(group_id, id);
 
 CREATE TABLE IF NOT EXISTS facts (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT NOT NULL DEFAULT '',  -- 记忆所有者；group_id 是场景维度
     group_id INTEGER NOT NULL,
     user_id  INTEGER NOT NULL DEFAULT 0,   -- 0 = 群级事实；>0 = 该用户专属
     text     TEXT NOT NULL,
@@ -186,6 +187,7 @@ CREATE TABLE IF NOT EXISTS user_aliases (
 CREATE INDEX IF NOT EXISTS idx_ualias_group ON user_aliases(group_id);
 CREATE TABLE IF NOT EXISTS fact_links (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT NOT NULL DEFAULT '',
     group_id INTEGER NOT NULL,
     a_id     INTEGER NOT NULL,
     b_id     INTEGER NOT NULL,
@@ -368,6 +370,29 @@ if _fcols:
         _CONN.execute(
             "CREATE INDEX IF NOT EXISTS idx_facts_topic"
             " ON facts(group_id, user_id, topic, valid_to)"
+        )
+
+# 记忆所有权 v1：事实与事实关联归属助手；旧行回填当前 ASSISTANT_ID。
+# group_id 从“所有权”降为“来源场景”维度。
+with _LOCK, _CONN:
+    _fcols2 = [r["name"] for r in _CONN.execute("PRAGMA table_info(facts)").fetchall()]
+    if "assistant_id" not in _fcols2:
+        _CONN.execute("ALTER TABLE facts ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
+    _CONN.execute("UPDATE facts SET assistant_id=? WHERE assistant_id=''", (ASSISTANT_ID,))
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_facts_owner"
+        " ON facts(assistant_id, group_id, user_id, valid_to)"
+    )
+    _lcols = [r["name"] for r in _CONN.execute("PRAGMA table_info(fact_links)").fetchall()]
+    if _lcols:
+        if "assistant_id" not in _lcols:
+            _CONN.execute("ALTER TABLE fact_links ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
+        _CONN.execute(
+            "UPDATE fact_links SET assistant_id=? WHERE assistant_id=''", (ASSISTANT_ID,)
+        )
+        _CONN.execute(
+            "CREATE INDEX IF NOT EXISTS idx_fact_links_owner"
+            " ON fact_links(assistant_id, group_id)"
         )
 
 
