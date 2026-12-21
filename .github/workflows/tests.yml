@@ -16,6 +16,8 @@ jobs:
       DEEPSEEK_API_KEY: "ci-dummy-key"
       OWNER_IDS: "1165441364"
       OWNER_ADDRESS: "老哥"
+      PYTHONUTF8: "1"
+      TZ: "Asia/Shanghai"
     strategy:
       fail-fast: false
       matrix:
