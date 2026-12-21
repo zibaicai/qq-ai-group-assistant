@@ -57,6 +57,9 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
 - 线索激活 v1：`memory_activation.py` 在当前消息命中回忆线索时自动注入最多 4 条
   `group_log` 候选原文（`recalled_history` 块）；群聊只查当前群，主人私聊可跨群，
   非主人私聊不激活（见 [ADR-0010](docs/adr/0010-cue-triggered-memory-activation-v1.md)）。
+- 场景策略 v1：`scenes.py` 的 ScenePolicy 集中声明 tool_scopes / group_context /
+  memory_scopes / system_note；工具 runner、记忆工具、agent 的上下文与工具 schema
+  改读策略，能力里不再新增 `is_private` 分支（见 [ADR-0011](docs/adr/0011-scene-policy-v1.md)）。
 
 ## 2. 硬规则（可执行）
 

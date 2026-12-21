@@ -23,6 +23,7 @@ class ToolContext:
     is_private: bool = False
     is_admin: bool = False
     is_owner: bool = False
+    scene: str = ""  # 场景键；留空时兼容旧调用，由 scenes.for_context 按 is_private 推导
 
 
 @dataclass(slots=True)

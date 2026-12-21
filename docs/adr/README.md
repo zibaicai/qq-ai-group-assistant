@@ -14,5 +14,6 @@
 | [0008](0008-owner-confirmed-self-update.md) | 主人确认的自我更新入口与 owner 上下文 | Accepted |
 | [0009](0009-cross-scene-group-history-recall.md) | 跨场景群聊历史检索 v1（B3 读层） | Accepted |
 | [0010](0010-cue-triggered-memory-activation-v1.md) | 线索触发的群聊记忆激活 v1 | Accepted |
+| [0011](0011-scene-policy-v1.md) | ScenePolicy v1 与工具场景策略 | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

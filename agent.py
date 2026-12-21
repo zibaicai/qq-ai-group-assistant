@@ -13,6 +13,7 @@ import llm
 import memory_activation
 import media
 import persona
+import scenes
 import self_profile
 import slots
 import store
@@ -106,8 +107,9 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
                    mode: str = persona.MODE_TASK, text: str = "",
                    is_private: bool = False, is_owner: bool = False) -> list[dict[str, Any]]:
     """组装上下文。注入块在 blocks.py 里注册，这里只负责取数据与装箱。"""
+    scene = scenes.from_private(is_private)
     group_facts, user_facts = store.facts_for(group_id, user_id, limit=8)
-    if is_private:
+    if not scene.group_context:
         # 私聊是一等场景：只带用户级事实与私聊历史，不带群背景/群事实/
         # 群关系/群梗/群成员卡/群级功能块（feature_api 注册的块会自动跳过）。
         group_facts = []
@@ -137,10 +139,10 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
         core_items = []
     self_block = self_profile.render_block()
     recalled_history = ""
-    if text and (not is_private or is_owner):
+    if text and (scene.group_context or is_owner):
         try:
             recalled_history = memory_activation.recall_block(
-                group_id, text, cross_scene=bool(is_private and is_owner)
+                group_id, text, cross_scene=bool(not scene.group_context and is_owner)
             )
         except Exception as exc:  # noqa: BLE001
             print(f"[recall] activation unavailable: {type(exc).__name__}", flush=True)
@@ -150,7 +152,7 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
         user_id=user_id,
         nick=nick,
         mode=mode,
-        group_profile="" if is_private else config.GROUP_PROFILE,
+        group_profile=(config.GROUP_PROFILE if scene.group_context else ""),
         group_facts=group_facts,
         user_facts=user_facts,
         social=social_state,
@@ -160,14 +162,11 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
         now=time.time(),
         self_block=self_block,
         recalled_history=recalled_history,
-        scene=("c2c" if is_private else "group"),
+        scene=scene.key,
     )
     system = slots.render_system(ctx, total_budget=config.INJECT_CHAR_BUDGET)
-    if is_private:
-        system += (
-            "\n\n【当前场景】这是私聊：对方直接跟你说话，不需要 @，没有群聊上下文；"
-            "不要提群里的规则或成员，也不要使用群专用功能。"
-        )
+    if scene.system_note:
+        system += scene.system_note
     messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
 
     upto_id, summary = store.get_summary(group_id)
@@ -286,6 +285,7 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
             is_owner = store.address_store.is_owner_uid(user_id)
         except Exception:  # noqa: BLE001
             is_owner = False
+    scene = scenes.from_private(is_private)
     messages = build_messages(group_id, user_id, nick, mode, text,
                               is_private=is_private, is_owner=bool(is_owner))
 
@@ -306,13 +306,13 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
     turn_id = f"{group_id}:{user_id}:{int(time.time() * 1000)}"
     tctx = ToolContext(group_id=group_id, user_id=user_id, nick=nick,
                        turn_id=turn_id, raw_text=text, is_private=is_private,
-                       is_owner=bool(is_owner))
+                       is_owner=bool(is_owner), scene=scene.key)
     for _ in range(config.MAX_TOOL_ROUNDS):
         params = persona.sampling(mode)
         payload = {
             "model": config.DEEPSEEK_MODEL,
             "messages": messages,
-            "tools": toolapp.registry.schemas(("private",) if is_private else ("group",)),
+            "tools": toolapp.registry.schemas(scene.tool_scopes),
             "tool_choice": "auto",
             "temperature": params["temperature"],
             "max_tokens": params["max_tokens"],

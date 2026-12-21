@@ -7,6 +7,7 @@ from typing import Any
 
 import config
 import feature_api
+import scenes
 import store
 from tooling.spec import ToolContext, tool
 
@@ -42,8 +43,9 @@ def remember(args: dict[str, Any], ctx: ToolContext) -> str:
     fact = str(args.get("fact", "")).strip()[:500]
     scope = str(args.get("scope", "user")).strip().lower()
     topic = str(args.get("topic", "")).strip()[:24]
-    if ctx.is_private and scope != "user":
-        return "私聊里只能记与当前用户相关的 user 记忆。"
+    policy = scenes.for_context(ctx)
+    if scope not in policy.memory_scopes:
+        return policy.memory_scope_note
 
     if scope == "core":
         if not config.is_owner(ctx.user_id):
@@ -131,8 +133,9 @@ def search_history(args: dict[str, Any], ctx: ToolContext) -> str:
 )
 def recall_memory(args: dict[str, Any], ctx: ToolContext) -> str:
     who = str(args.get("who") or "").strip()
-    if ctx.is_private and who:
-        return "私聊里只能查你自己的记忆。"
+    policy = scenes.for_context(ctx)
+    if who and not policy.allow_other_member_recall:
+        return policy.other_member_note
     target = ctx.user_id
     label = "你"
     if who:

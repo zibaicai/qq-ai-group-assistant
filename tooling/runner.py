@@ -12,6 +12,7 @@ import time
 from collections import deque
 from typing import Any, Callable
 
+import scenes
 from .registry import Registry
 from .spec import ToolContext, ToolResult, ToolSpec
 
@@ -123,7 +124,7 @@ class ToolRunner:
             return r
 
         scopes = set(self.registry.effective_scope(spec))
-        current = {"private"} if ctx.is_private else {"group"}
+        current = set(scenes.for_context(ctx).tool_scopes)
         if ctx.is_admin:
             current.add("admin")
         if not scopes & current:
