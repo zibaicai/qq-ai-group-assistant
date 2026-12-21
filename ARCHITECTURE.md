@@ -67,6 +67,9 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
 - 规则学习 v1：`features/rule_learning.py` 提供群友提案、主人批准/否决/撤销、
   `learned_rules` 注入块与列表工具（见 [ADR-0014](docs/adr/0014-rule-learning-v1.md)）；
   仍无 trial/核验机制。
+- 群聊适配器 v1：群聊采集/触发/队列/回复/主动发言已从 `main.py` 抽到
+  `scene_group.py`；main 只剩运维编排、去重、分流与兼容别名
+  （见 [ADR-0015](docs/adr/0015-extract-group-scene-adapter.md)）。
 
 ## 2. 硬规则（可执行）
 

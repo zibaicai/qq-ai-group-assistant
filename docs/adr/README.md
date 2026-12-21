@@ -18,5 +18,6 @@
 | [0012](0012-multi-source-memory-recall-v2.md) | 多来源记忆召回 v2 | Accepted |
 | [0013](0013-extract-c2c-scene-adapter.md) | QQ 官方 C2C 场景适配器抽离 | Accepted |
 | [0014](0014-rule-learning-v1.md) | 规则学习 v1（主人批准制） | Accepted |
+| [0015](0015-extract-group-scene-adapter.md) | QQ 群聊场景适配器抽离 | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。
