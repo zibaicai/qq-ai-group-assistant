@@ -38,3 +38,4 @@
 | [规则学习-v2.md](规则学习-v2.md) | trial/questioned/证据/到期与 style_samples |
 | [表情包-P1.md](表情包-P1.md) | search/preview/send、工具图片回传、VLM 自动标注 |
 | [表情包-P2.md](表情包-P2.md) | 群反馈禁用/恢复、字符 n-gram 向量回退 |
+| [模型预算与重试.md](模型预算与重试.md) | chat_text、二级调用预算与 CI |

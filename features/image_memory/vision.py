@@ -39,11 +39,10 @@ def caption_image(data_url: str) -> str:
             ]},
         ],
         "temperature": 0.2,
-        "max_tokens": 120,
+        "max_tokens": config.LLM_VISION_MAX_TOKENS,
     }
-    data = llm.chat(payload)
-    text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-    return " ".join(text.split())[:200]
+    text, _data = llm.chat_text(payload, fallback_max_tokens=1024)
+    return " ".join(str(text or "").split())[:200]
 
 
 def _rate_ok(group_id: int, now: float) -> bool:

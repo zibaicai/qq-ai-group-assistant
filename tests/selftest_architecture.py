@@ -98,7 +98,9 @@ def main() -> None:
                 "docs/design/表情包-P1.md",
                 "docs/adr/0029-stickers-p2-feedback-vector.md",
                 "docs/design/表情包-P2.md",
-                "docs/adr/0030-stickers-p2-group-candidates.md"):
+                "docs/adr/0030-stickers-p2-group-candidates.md",
+                "docs/adr/0031-secondary-llm-budget.md",
+                "docs/design/模型预算与重试.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

@@ -73,11 +73,10 @@ def generate(group_id: int, date: str, now: float | None = None) -> bool:
             {"role": "user", "content": f"日期：{date}\n今天的群聊记录：\n{body}{extra}"},
         ],
         "temperature": 0.8,
-        "max_tokens": 600,
+        "max_tokens": config.LLM_DIARY_MAX_TOKENS,
     }
-    data = llm.chat(payload)
-    text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-    text = text.strip()
+    text, _data = llm.chat_text(payload, fallback_max_tokens=2400)
+    text = (text or "").strip()
     if not text:
         return False
     today = time.strftime("%Y-%m-%d", time.localtime(time.time() if now is None else now))

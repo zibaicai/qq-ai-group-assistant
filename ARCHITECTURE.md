@@ -74,6 +74,9 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   `memory_recall.search_knowledge/render_memory_hits`（见 [ADR-0012](docs/adr/0012-multi-source-memory-recall-v2.md)）。
 - 召回 v3：教训/图片 caption 已进入自动和手动检索，支持常见中文相对日期范围；
   主人私聊新增统一工具 `search_memories`（见 [ADR-0026](docs/adr/0026-memory-recall-v3.md)）。
+- 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
+  初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见
+  [ADR-0031](docs/adr/0031-secondary-llm-budget.md)）；CI 工作流在 `.github/workflows/tests.yml`。
 - 场景策略 v1：`scenes.py` 的 ScenePolicy 集中声明 tool_scopes / group_context /
   memory_scopes / system_note；工具 runner、记忆工具、agent 的上下文与工具 schema
   改读策略，能力里不再新增 `is_private` 分支（见 [ADR-0011](docs/adr/0011-scene-policy-v1.md)）。

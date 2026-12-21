@@ -430,19 +430,20 @@ def run_proactive(group_id: int, reason: str, recent: list[tuple[str, str]]) -> 
         "否则只输出 [PASS]，不要输出任何解释。"
     )
     try:
-        data = llm.chat({
+        payload = {
             "model": config.DEEPSEEK_MODEL,
             "messages": [
                 {"role": "system", "content": config.SYSTEM_RULES},
                 {"role": "user", "content": prompt},
             ],
             "temperature": 0.5,
-            "max_tokens": 160,
-        })
+            "max_tokens": config.LLM_PROACTIVE_MAX_TOKENS,
+        }
+        out, data = llm.chat_text(payload, fallback_max_tokens=1600)
     except Exception:  # noqa: BLE001
         return ""
     out_msg = (data.get("choices") or [{}])[0].get("message") or {}
-    out = (out_msg.get("content") or "").strip()
+    out = str(out or "").strip()
     if not out:
         print(f"[empty] proactive {_finish_diag(data, out_msg)}", flush=True)
     if not out or "PASS" in out.upper():

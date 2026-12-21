@@ -48,6 +48,11 @@ _RAW_KEY = env("DEEPSEEK_API_KEY")
 DEEPSEEK_API_KEY = "" if ("你的key" in _RAW_KEY or _RAW_KEY in ("", "sk-")) else _RAW_KEY
 DEEPSEEK_BASE_URL = env("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
 DEEPSEEK_MODEL = env("DEEPSEEK_MODEL", "deepseek-flash")
+# 二级调用（主动发言/日记/视觉/表情标注）的初始预算；llm.chat_text 会按需加倍并尝试关闭 thinking。
+LLM_PROACTIVE_MAX_TOKENS = env_int("LLM_PROACTIVE_MAX_TOKENS", 1024)
+LLM_DIARY_MAX_TOKENS = env_int("LLM_DIARY_MAX_TOKENS", 1600)
+LLM_VISION_MAX_TOKENS = env_int("LLM_VISION_MAX_TOKENS", 512)
+LLM_AUTOTAG_MAX_TOKENS = env_int("LLM_AUTOTAG_MAX_TOKENS", 700)
 
 # ---- 助手自我（不属于任何群/场景）----
 # 单助手目前只有一个默认 id；为未来多助手/多 profile 留出命名空间。
