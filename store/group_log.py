@@ -112,6 +112,56 @@ def search(group_id: int, keyword: str, limit: int = 5) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def search_scoped(keyword: str = "", *, group_id: int | None = None,
+                  start: float | None = None, end: float | None = None,
+                  limit: int = 10) -> list[dict[str, Any]]:
+    """跨群/按时间检索群聊原文。group_id 是可选场景过滤，不是所有权边界。
+
+    调用方必须先做权限判断（目前只有主人私聊能力会调用）。
+    未传日期/群号且无关键词时这里仍可返回最近记录，是否允许由上层策略决定。
+    """
+    kw = (keyword or "").strip()
+    n = max(1, min(int(limit), 50))
+    where: list[str] = []
+    params: list[Any] = []
+    if group_id is not None:
+        where.append("m.group_id=?")
+        params.append(int(group_id))
+    if start is not None:
+        where.append("m.created>=?")
+        params.append(float(start))
+    if end is not None:
+        where.append("m.created<?")
+        params.append(float(end))
+    cols = "m.id, m.group_id, m.user_id, m.nick, m.role, m.content, m.kind, m.created"
+    if kw and len(kw) >= 3:
+        try:
+            from store import db as _db
+            if getattr(_db, "_GROUP_FTS_READY", False):
+                phrase = '"' + kw.replace('"', '""') + '"'
+                cond = ["group_log_fts MATCH ?"] + where
+                sql = (
+                    f"SELECT {cols} FROM group_log_fts f"
+                    " JOIN group_log m ON m.id = f.rowid"
+                    f" WHERE {' AND '.join(cond)}"
+                    " ORDER BY bm25(group_log_fts), m.id DESC LIMIT ?"
+                )
+                with _LOCK:
+                    rows = _CONN.execute(sql, [phrase] + params + [n]).fetchall()
+                if rows:
+                    return [dict(r) for r in rows]
+        except Exception as exc:  # noqa: BLE001
+            print(f"[group_log] scoped fts failed: {type(exc).__name__}", flush=True)
+    if kw:
+        where.append("m.content LIKE ?")
+        params.append(f"%{kw}%")
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    sql = f"SELECT {cols} FROM group_log m{where_sql} ORDER BY m.id DESC LIMIT ?"
+    with _LOCK:
+        rows = _CONN.execute(sql, params + [n]).fetchall()
+    return [dict(r) for r in rows]
+
+
 def stats(group_id: int) -> dict[str, int]:
     with _LOCK:
         c = _CONN.execute(

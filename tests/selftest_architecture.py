@@ -57,7 +57,9 @@ def main() -> None:
                 "docs/adr/0005-private-chat-c2c.md", "docs/design/私聊-C2C-设计.md",
                 "docs/adr/0006-assistant-capability-scene-boundary.md",
                 "docs/adr/0007-self-core-v1.md", "docs/design/助手自我-v1.md",
-                "docs/adr/0008-owner-confirmed-self-update.md"):
+                "docs/adr/0008-owner-confirmed-self-update.md",
+                "docs/adr/0009-cross-scene-group-history-recall.md",
+                "docs/design/跨场景群聊记忆-v1.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

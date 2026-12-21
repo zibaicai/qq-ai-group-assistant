@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from tooling.spec import ToolSpec
 
-from . import files, group, memory, self_memory, web
+from . import files, group, memory, owner_history, self_memory, web
 
 SPECS: list[ToolSpec] = [
     web.web_fetch,
@@ -17,6 +17,7 @@ SPECS: list[ToolSpec] = [
     group.member_info,
     files.write_note,
     self_memory.update_self,
+    owner_history.search_group_history,
 ]
 
 __all__ = ["SPECS"]

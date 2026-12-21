@@ -51,6 +51,9 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
 - 第一阶段的落地：`assistant_self` 表 + `self_profile.py` 的【自我档案】块跨场景注入；
   块用 `slots.Block.scenes` 声明适用场景（feature_api 不再按 `is_private` 一刀切）。
   细节见 [ADR-0007](docs/adr/0007-self-core-v1.md)。
+- B3 的第一阶段读层已落地：`memory_recall.py` + 仅主人私聊的 `search_group_history`
+  可跨群检索保留中的 `group_log`（见 [ADR-0009](docs/adr/0009-cross-scene-group-history-recall.md)）；
+  `group_log` 等存储仍以群为索引，B3 的存储所有权迁移尚未完成。
 
 ## 2. 硬规则（可执行）
 

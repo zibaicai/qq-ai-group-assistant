@@ -157,6 +157,8 @@ QQ 官方通道的 `C2C_MESSAGE_CREATE` 现在按独立私聊场景处理，不�
 - 工具按场景过滤：群专用工具（群情/成员/设置称呼、表情包管理、看图等）不在私聊提供
 - 主人在私聊里明确要求时，助手可用 `update_self` 更新自己的核心自我档案（名字、来历、
   自我叙事、价值观、边界、目标）；仅已映射主人或 `C2C_OWNER_FROM` 中的账号可用。
+- 主人私聊可用 `search_group_history` 跨群检索仍保留的群聊原文（关键词/日期/群号），
+  返回原文片段和出处；这是 B3 记忆所有权迁移的第一阶段读层。
 - 详细设计与决策见 [docs/design/私聊-C2C-设计.md](./docs/design/私聊-C2C-设计.md)、
   [ADR-0005](./docs/adr/0005-private-chat-c2c.md)
 
@@ -225,7 +227,7 @@ python run_tests.py images   # 只跑某个（对应 tests/selftest_images.py）
 python lint_imports.py       # 单独运行分层 / 功能模块架构检查
 ```
 
-30 个自检文件在 `tests/` 下，覆盖人格判定、插槽、自我层、记忆、检索、链接、称呼、认领、双通道解析、私聊 C2C、表情包、功能钩子、思考预算/截断重试、架构负例与导入方向。架构/规则文档见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
+31 个自检文件在 `tests/` 下，覆盖人格判定、插槽、自我层、跨场景回忆、记忆检索、链接、称呼、认领、双通道解析、私聊 C2C、表情包、功能钩子、思考预算/截断重试、架构负例与导入方向。架构/规则文档见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 ### 思考模型的回复预算
 

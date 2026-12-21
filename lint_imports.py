@@ -30,7 +30,7 @@ ROOT = pathlib.Path(__file__).resolve().parent
 ROOT_ALLOWED = {
     "agent", "alerts", "backup_cloud", "blocks", "caps", "config", "feature_api",
     "feature_flags", "health", "identity", "lint_imports", "llm", "main", "media",
-    "netx", "onebot", "persona", "persona_local", "proactive", "roster",
+    "memory_recall", "netx", "onebot", "persona", "persona_local", "proactive", "roster",
     "run_tests", "safety", "search", "self_profile", "slots", "social", "sync",
     "wsclient",
 }

@@ -9,6 +9,16 @@ from features import handoff
 import transport
 
 
+def _wait(predicate, timeout=3.0):
+    """等待后台 Timer 触发；加载高时固定 sleep 容易偶发失败。"""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return bool(predicate())
+
+
 class FakeTransport:
     name = "qqofficial"
     sent: list = []
@@ -53,8 +63,7 @@ def main() -> None:
         print("== 1. 没人回应 → 发出兜底提示 ==")
         handoff.reset()
         handoff.observe(_ev(mention="小蓝鱼"))
-        time.sleep(0.75)
-        assert fake.sent, "应发送兜底"
+        assert _wait(lambda: bool(fake.sent)), "应发送兜底"
         group, text, kw = fake.sent[-1]
         assert group == "G1" and "小蓝鱼" in text and kw.get("reply_to") == "MSG1", (group, text, kw)
         print("  ", text, "reply_to=", kw.get("reply_to"))
@@ -92,7 +101,7 @@ def main() -> None:
         handoff.reset()
         fake.sent.clear()
         handoff.observe(_ev(mention="小蓝鱼"))
-        time.sleep(0.7)
+        assert _wait(lambda: bool(fake.sent)), "应发送兜底"
         n1 = len(fake.sent)
         handoff.observe(_ev(mention="小蓝鱼", reply_to="MSG2"))
         time.sleep(0.7)
