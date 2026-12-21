@@ -20,9 +20,42 @@ def render_block(ctx) -> str | None:
     )
 
 
+def _append_action(group_id: int, outcome, entry: dict, tag: str) -> None:
+    def _sent() -> None:
+        stickers.record_send(group_id, entry)
+        print(f"[stickers] 已发送：{entry.get('id')}（{tag}）", flush=True)
+
+    outcome.actions.append(feature_api.ReplyAction(
+        kind="image",
+        path=stickers.entry_path(entry),
+        meta={"id": entry.get("id"), "tag": tag},
+        log_text=f"[表情包:{tag}]",
+        log_kind="sticker",
+        on_sent=_sent,
+    ))
+
+
 def on_reply(ctx, outcome) -> None:
     raw = outcome.text
     clean, tag = stickers.split_reply(raw)
+    group_id = int(ctx.group_id)
+    queued = stickers.take_queued_send(group_id, int(ctx.user_id))
+    if queued is not None:
+        # send_sticker 是模型在工具轮里明确选择的；即使工具调用把 mode 切到 task 也允许。
+        outcome.text = clean
+        if not caps.has("send_image", default=True):
+            print(f"[stickers] 未发送：queued -> 当前通道不支持发图", flush=True)
+            if not clean:
+                outcome.text = "表情这次没发出来，回头补。"
+            return
+        ok, why = stickers.gate(group_id, queued)
+        if not ok:
+            print(f"[stickers] 闸门：queued -> {why}", flush=True)
+            if not clean:
+                outcome.text = "表情这次没发出来，回头补。"
+            return
+        _append_action(group_id, outcome, queued, str(queued.get("category") or tag or "tool"))
+        return
     if tag is None:
         return
     outcome.text = clean
@@ -46,20 +79,7 @@ def on_reply(ctx, outcome) -> None:
         else:
             outcome.text = clean
         return
-    group_id = int(ctx.group_id)
-
-    def _sent() -> None:
-        stickers.record_send(group_id, entry)
-        print(f"[stickers] 已发送：{entry.get('id')}（{tag}）", flush=True)
-
-    outcome.actions.append(feature_api.ReplyAction(
-        kind="image",
-        path=stickers.entry_path(entry),
-        meta={"id": entry.get("id"), "tag": tag},
-        log_text=f"[表情包:{tag}]",
-        log_kind="sticker",
-        on_sent=_sent,
-    ))
+    _append_action(group_id, outcome, entry, tag)
 
 
 def on_startup(**_kw) -> None:

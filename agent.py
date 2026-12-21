@@ -367,6 +367,15 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
                 "tool_call_id": call.get("id", ""),
                 "content": result[:4000],
             })
+        if tctx.tool_images:
+            # 工具预览图片：作为临时 user 内容给模型看，不写入持久历史。
+            previews = list(tctx.tool_images)[:3]
+            tctx.tool_images.clear()
+            content: list[dict[str, Any]] = [
+                {"type": "text", "text": "（以下是工具返回的候选图片，仅用于本次判断，不写入历史。）"}
+            ]
+            content += [{"type": "image_url", "image_url": {"url": u}} for u in previews]
+            messages.append({"role": "user", "content": content})
 
     # 工具轮数用尽，强制收口
     messages.append({"role": "user", "content": "（工具调用轮数已达上限，请直接给出结论，不要再调用工具。）"})

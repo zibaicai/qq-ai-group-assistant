@@ -93,7 +93,9 @@ def main() -> None:
                 "docs/adr/0026-memory-recall-v3.md",
                 "docs/design/记忆召回-v3.md",
                 "docs/adr/0027-rule-learning-v2.md",
-                "docs/design/规则学习-v2.md"):
+                "docs/design/规则学习-v2.md",
+                "docs/adr/0028-stickers-p1.md",
+                "docs/design/表情包-P1.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

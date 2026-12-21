@@ -9,4 +9,6 @@ from . import tool as toolmod
 
 def register() -> None:
     service.register()
-    feature_api.register_tool(toolmod.sticker_admin, feature="stickers")
+    for spec in (toolmod.sticker_admin, toolmod.search_stickers,
+                 toolmod.preview_stickers, toolmod.send_sticker):
+        feature_api.register_tool(spec, feature="stickers")
