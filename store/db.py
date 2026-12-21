@@ -80,13 +80,14 @@ CREATE TABLE IF NOT EXISTS files (
 CREATE INDEX IF NOT EXISTS idx_files_user ON files(user_id, created);
 
 CREATE TABLE IF NOT EXISTS social (
+    assistant_id TEXT    NOT NULL DEFAULT '',
     group_id     INTEGER NOT NULL,
     user_id      INTEGER NOT NULL,
     familiarity  REAL NOT NULL DEFAULT 0,
     vibe         REAL NOT NULL DEFAULT 0,
     turns        INTEGER NOT NULL DEFAULT 0,
     last_turn_at REAL NOT NULL DEFAULT 0,
-    PRIMARY KEY (group_id, user_id)
+    PRIMARY KEY (assistant_id, group_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS proactive_log (
@@ -170,21 +171,23 @@ CREATE TABLE IF NOT EXISTS claim_codes (
 );
 CREATE INDEX IF NOT EXISTS idx_claim_status ON claim_codes(status, expires);
 CREATE TABLE IF NOT EXISTS addresses (
+    assistant_id TEXT NOT NULL DEFAULT '',
     group_id INTEGER NOT NULL,
     user_id  INTEGER NOT NULL,
     address  TEXT    NOT NULL,
     source   TEXT    NOT NULL DEFAULT 'self',
     updated  REAL    NOT NULL,
-    PRIMARY KEY (group_id, user_id)
+    PRIMARY KEY (assistant_id, group_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_addr_group ON addresses(group_id);
 CREATE TABLE IF NOT EXISTS user_aliases (
+    assistant_id TEXT NOT NULL DEFAULT '',
     group_id INTEGER NOT NULL,
     user_id  INTEGER NOT NULL,
     alias    TEXT    NOT NULL,
     created  REAL    NOT NULL,
     updated  REAL    NOT NULL,
-    PRIMARY KEY (group_id, user_id)
+    PRIMARY KEY (assistant_id, group_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_ualias_group ON user_aliases(group_id);
 CREATE TABLE IF NOT EXISTS fact_links (
@@ -556,6 +559,67 @@ with _LOCK, _CONN:
     _CONN.execute(
         "CREATE INDEX IF NOT EXISTS idx_sticker_sends_owner"
         " ON sticker_sends(assistant_id, group_id, ts)"
+    )
+    # 关系配置：旧复合主键需要重建以纳入 assistant_id。
+    _acols = [r["name"] for r in _CONN.execute("PRAGMA table_info(addresses)").fetchall()]
+    if "assistant_id" not in _acols:
+        _CONN.execute("DROP TABLE IF EXISTS addresses_new")
+        _CONN.execute(
+            "CREATE TABLE addresses_new (assistant_id TEXT NOT NULL DEFAULT '',"
+            "group_id INTEGER NOT NULL, user_id INTEGER NOT NULL, address TEXT NOT NULL,"
+            "source TEXT NOT NULL DEFAULT 'self', updated REAL NOT NULL,"
+            "PRIMARY KEY(assistant_id, group_id, user_id))"
+        )
+        _CONN.execute(
+            "INSERT INTO addresses_new(assistant_id,group_id,user_id,address,source,updated)"
+            " SELECT ?,group_id,user_id,address,source,updated FROM addresses",
+            (ASSISTANT_ID,),
+        )
+        _CONN.execute("DROP TABLE addresses")
+        _CONN.execute("ALTER TABLE addresses_new RENAME TO addresses")
+        _CONN.execute("CREATE INDEX IF NOT EXISTS idx_addr_group ON addresses(group_id)")
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_addr_owner ON addresses(assistant_id, group_id)"
+    )
+    _uacols = [r["name"] for r in _CONN.execute("PRAGMA table_info(user_aliases)").fetchall()]
+    if "assistant_id" not in _uacols:
+        _CONN.execute("DROP TABLE IF EXISTS user_aliases_new")
+        _CONN.execute(
+            "CREATE TABLE user_aliases_new (assistant_id TEXT NOT NULL DEFAULT '',"
+            "group_id INTEGER NOT NULL, user_id INTEGER NOT NULL, alias TEXT NOT NULL,"
+            "created REAL NOT NULL, updated REAL NOT NULL,"
+            "PRIMARY KEY(assistant_id, group_id, user_id))"
+        )
+        _CONN.execute(
+            "INSERT INTO user_aliases_new(assistant_id,group_id,user_id,alias,created,updated)"
+            " SELECT ?,group_id,user_id,alias,created,updated FROM user_aliases",
+            (ASSISTANT_ID,),
+        )
+        _CONN.execute("DROP TABLE user_aliases")
+        _CONN.execute("ALTER TABLE user_aliases_new RENAME TO user_aliases")
+        _CONN.execute("CREATE INDEX IF NOT EXISTS idx_ualias_group ON user_aliases(group_id)")
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_ualias_owner ON user_aliases(assistant_id, group_id)"
+    )
+    _soccols = [r["name"] for r in _CONN.execute("PRAGMA table_info(social)").fetchall()]
+    if "assistant_id" not in _soccols:
+        _CONN.execute("DROP TABLE IF EXISTS social_new")
+        _CONN.execute(
+            "CREATE TABLE social_new (assistant_id TEXT NOT NULL DEFAULT '',"
+            "group_id INTEGER NOT NULL, user_id INTEGER NOT NULL,"
+            "familiarity REAL NOT NULL DEFAULT 0, vibe REAL NOT NULL DEFAULT 0,"
+            "turns INTEGER NOT NULL DEFAULT 0, last_turn_at REAL NOT NULL DEFAULT 0,"
+            "PRIMARY KEY(assistant_id, group_id, user_id))"
+        )
+        _CONN.execute(
+            "INSERT INTO social_new(assistant_id,group_id,user_id,familiarity,vibe,turns,last_turn_at)"
+            " SELECT ?,group_id,user_id,familiarity,vibe,turns,last_turn_at FROM social",
+            (ASSISTANT_ID,),
+        )
+        _CONN.execute("DROP TABLE social")
+        _CONN.execute("ALTER TABLE social_new RENAME TO social")
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_social_owner ON social(assistant_id, group_id, user_id)"
     )
 
 

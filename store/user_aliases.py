@@ -21,17 +21,23 @@ BLOCKED = {"主人", "爸爸", "父亲", "爹爹", "爹", "老爷", "老爸", "�
 _VOCATIVE = r"(你|在吗|在不在|帮我|看看|过来|出来|过来一下|有空吗)"
 
 
-def get_alias(group_id: int, user_id: int) -> str:
+def _aid(assistant_id: str | None = None) -> str:
+    return str(assistant_id or config.ASSISTANT_ID)
+
+
+def get_alias(group_id: int, user_id: int,
+              assistant_id: str | None = None) -> str:
     with _LOCK:
         row = _CONN.execute(
-            "SELECT alias FROM user_aliases WHERE group_id=? AND user_id=?",
-            (group_id, user_id),
+            "SELECT alias FROM user_aliases WHERE assistant_id=? AND group_id=? AND user_id=?",
+            (_aid(assistant_id), group_id, user_id),
         ).fetchone()
     return str(row["alias"]) if row else ""
 
 
 def set_alias(group_id: int, user_id: int, alias: str,
-              now: float | None = None) -> dict[str, Any]:
+              now: float | None = None,
+              assistant_id: str | None = None) -> dict[str, Any]:
     alias = (alias or "").strip()
     if not alias:
         return {"ok": False, "reason": "empty"}
@@ -43,30 +49,32 @@ def set_alias(group_id: int, user_id: int, alias: str,
     stamp = time.time() if now is None else now
     with _LOCK, _CONN:
         _CONN.execute(
-            "INSERT INTO user_aliases(group_id,user_id,alias,created,updated)"
-            " VALUES (?,?,?,?,?)"
-            " ON CONFLICT(group_id,user_id) DO UPDATE SET"
+            "INSERT INTO user_aliases(assistant_id,group_id,user_id,alias,created,updated)"
+            " VALUES (?,?,?,?,?,?)"
+            " ON CONFLICT(assistant_id,group_id,user_id) DO UPDATE SET"
             " alias=excluded.alias, updated=excluded.updated",
-            (group_id, user_id, alias, stamp, stamp),
+            (_aid(assistant_id), group_id, user_id, alias, stamp, stamp),
         )
     return {"ok": True, "alias": alias}
 
 
-def clear_alias(group_id: int, user_id: int) -> bool:
+def clear_alias(group_id: int, user_id: int,
+                assistant_id: str | None = None) -> bool:
     with _LOCK, _CONN:
         cur = _CONN.execute(
-            "DELETE FROM user_aliases WHERE group_id=? AND user_id=?",
-            (group_id, user_id),
+            "DELETE FROM user_aliases WHERE assistant_id=? AND group_id=? AND user_id=?",
+            (_aid(assistant_id), group_id, user_id),
         )
         return cur.rowcount > 0
 
 
-def list_aliases(group_id: int, limit: int = 50) -> list[dict[str, Any]]:
+def list_aliases(group_id: int, limit: int = 50,
+                 assistant_id: str | None = None) -> list[dict[str, Any]]:
     with _LOCK:
         rows = _CONN.execute(
             "SELECT user_id, alias, created, updated FROM user_aliases"
-            " WHERE group_id=? ORDER BY updated DESC LIMIT ?",
-            (group_id, max(1, limit)),
+            " WHERE assistant_id=? AND group_id=? ORDER BY updated DESC LIMIT ?",
+            (_aid(assistant_id), group_id, max(1, limit)),
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -91,9 +99,10 @@ def matches_at(text: str, alias: str) -> bool:
     return False
 
 
-def stats(group_id: int) -> dict[str, int]:
+def stats(group_id: int, assistant_id: str | None = None) -> dict[str, int]:
     with _LOCK:
         c = _CONN.execute(
-            "SELECT COUNT(*) c FROM user_aliases WHERE group_id=?", (group_id,)
+            "SELECT COUNT(*) c FROM user_aliases WHERE assistant_id=? AND group_id=?",
+            (_aid(assistant_id), group_id),
         ).fetchone()["c"]
     return {"user_aliases": int(c)}

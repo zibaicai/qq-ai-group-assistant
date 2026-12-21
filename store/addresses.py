@@ -17,17 +17,23 @@ from store.db import _CONN, _LOCK
 MAX_ADDRESS_LEN = 12
 
 
-def get_address(group_id: int, user_id: int) -> str:
+def _aid(assistant_id: str | None = None) -> str:
+    return str(assistant_id or config.ASSISTANT_ID)
+
+
+def get_address(group_id: int, user_id: int,
+                assistant_id: str | None = None) -> str:
     with _LOCK:
         row = _CONN.execute(
-            "SELECT address FROM addresses WHERE group_id=? AND user_id=?",
-            (group_id, user_id),
+            "SELECT address FROM addresses WHERE assistant_id=? AND group_id=? AND user_id=?",
+            (_aid(assistant_id), group_id, user_id),
         ).fetchone()
     return str(row["address"]) if row else ""
 
 
 def set_address(group_id: int, user_id: int, address: str,
-                source: str = "self", now: float | None = None) -> dict[str, Any]:
+                source: str = "self", now: float | None = None,
+                assistant_id: str | None = None) -> dict[str, Any]:
     """写入称呼；返回 {ok, reason?, address?}。
 
     调用方负责权限校验（本人 / 主人），这里只做数据层约束。
@@ -52,38 +58,41 @@ def set_address(group_id: int, user_id: int, address: str,
     stamp = time.time() if now is None else now
     with _LOCK, _CONN:
         _CONN.execute(
-            "INSERT INTO addresses(group_id,user_id,address,source,updated)"
-            " VALUES (?,?,?,?,?)"
-            " ON CONFLICT(group_id,user_id) DO UPDATE SET"
+            "INSERT INTO addresses(assistant_id,group_id,user_id,address,source,updated)"
+            " VALUES (?,?,?,?,?,?)"
+            " ON CONFLICT(assistant_id,group_id,user_id) DO UPDATE SET"
             " address=excluded.address, source=excluded.source, updated=excluded.updated",
-            (group_id, user_id, address, source, stamp),
+            (_aid(assistant_id), group_id, user_id, address, source, stamp),
         )
     return {"ok": True, "address": address}
 
 
-def clear_address(group_id: int, user_id: int) -> bool:
+def clear_address(group_id: int, user_id: int,
+                  assistant_id: str | None = None) -> bool:
     with _LOCK, _CONN:
         cur = _CONN.execute(
-            "DELETE FROM addresses WHERE group_id=? AND user_id=?",
-            (group_id, user_id),
+            "DELETE FROM addresses WHERE assistant_id=? AND group_id=? AND user_id=?",
+            (_aid(assistant_id), group_id, user_id),
         )
         return cur.rowcount > 0
 
 
-def list_addresses(group_id: int, limit: int = 50) -> list[dict[str, Any]]:
+def list_addresses(group_id: int, limit: int = 50,
+                   assistant_id: str | None = None) -> list[dict[str, Any]]:
     with _LOCK:
         rows = _CONN.execute(
             "SELECT user_id, address, source, updated FROM addresses"
-            " WHERE group_id=? ORDER BY updated DESC LIMIT ?",
-            (group_id, max(1, limit)),
+            " WHERE assistant_id=? AND group_id=? ORDER BY updated DESC LIMIT ?",
+            (_aid(assistant_id), group_id, max(1, limit)),
         ).fetchall()
     return [dict(r) for r in rows]
 
 
-def stats(group_id: int) -> dict[str, int]:
+def stats(group_id: int, assistant_id: str | None = None) -> dict[str, int]:
     with _LOCK:
         c = _CONN.execute(
-            "SELECT COUNT(*) c FROM addresses WHERE group_id=?", (group_id,)
+            "SELECT COUNT(*) c FROM addresses WHERE assistant_id=? AND group_id=?",
+            (_aid(assistant_id), group_id),
         ).fetchone()["c"]
     return {"addresses": int(c)}
 
