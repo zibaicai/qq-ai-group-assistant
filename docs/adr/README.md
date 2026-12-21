@@ -28,5 +28,7 @@
 | [0022](0022-self-reflection-growth-loop-v1.md) | 自我反思成长闭环 v1（主人确认制） | Accepted |
 | [0023](0023-memory-ownership-v6-media-memory.md) | 记忆所有权 v6（图片索引与表情包发送记录） | Accepted |
 | [0024](0024-memory-ownership-v7-relations.md) | 记忆所有权 v7（称呼、别名与群内关系状态） | Accepted |
+| [0025](0025-memory-ownership-boundary.md) | 记忆所有权边界（助手记忆与场景共享/运维数据） | Accepted |
+| [0026](0026-memory-recall-v3.md) | 记忆召回 v3（教训/图片、相对时间与统一手动检索） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

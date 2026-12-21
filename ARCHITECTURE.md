@@ -64,12 +64,16 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   [ADR-0021](docs/adr/0021-memory-ownership-v5-core-rules.md)）；`image_index`/`sticker_sends`
   已按 `assistant_id` 归属（见 [ADR-0023](docs/adr/0023-memory-ownership-v6-media-memory.md)）；
   `addresses`/`user_aliases`/`social` 已按 `assistant_id` 归属（见
-  [ADR-0024](docs/adr/0024-memory-ownership-v7-relations.md)）；其余记忆表仍以群为索引。
+  [ADR-0024](docs/adr/0024-memory-ownership-v7-relations.md)）；`members`/`lexicon`/
+  `name_stats` 等为**场景级共享上下文**，`search_cache`/日志/`files` 等为运维数据，
+  不再纳入助手所有权迁移（见 [ADR-0025](docs/adr/0025-memory-ownership-boundary.md)）。
 - 线索激活 v1：`memory_activation.py` 在当前消息命中回忆线索时自动注入最多 4 条
   `group_log` 候选原文（`recalled_history` 块）；群聊只查当前群，主人私聊可跨群，
   非主人私聊不激活（见 [ADR-0010](docs/adr/0010-cue-triggered-memory-activation-v1.md)）。
 - 多来源召回 v2：上述激活同时检索日记、里程碑、当前有效事实；统一 hit 与出处见
   `memory_recall.search_knowledge/render_memory_hits`（见 [ADR-0012](docs/adr/0012-multi-source-memory-recall-v2.md)）。
+- 召回 v3：教训/图片 caption 已进入自动和手动检索，支持常见中文相对日期范围；
+  主人私聊新增统一工具 `search_memories`（见 [ADR-0026](docs/adr/0026-memory-recall-v3.md)）。
 - 场景策略 v1：`scenes.py` 的 ScenePolicy 集中声明 tool_scopes / group_context /
   memory_scopes / system_note；工具 runner、记忆工具、agent 的上下文与工具 schema
   改读策略，能力里不再新增 `is_private` 分支（见 [ADR-0011](docs/adr/0011-scene-policy-v1.md)）。

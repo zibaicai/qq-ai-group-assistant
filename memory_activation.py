@@ -15,7 +15,8 @@ import memory_recall
 _CUE_RE = re.compile(
     r"上次|上回|之前|以前|先前|那次|当时|那天|还记得|记得吗|记得|说过|提过|"
     r"聊过|讲过|历史记录|聊天记录|记录里|前几天|昨天|前天|上周|刚才|"
-    r"前面说|前面聊|翻一下|回查"
+    r"前面说|前面聊|翻一下|回查|本周|这周|(?:周|星期)[一二三四五六日天]|"
+    r"最近\s*[0-9一二两三四五六七八九十]+\s*天"
 )
 
 _STOP_PHRASES = sorted({
@@ -38,6 +39,8 @@ def has_recall_cue(text: str) -> bool:
 def extract_terms(text: str, max_terms: int = 8) -> list[str]:
     """从带回忆线索的句子里提取可检索候选词（纯规则，零额外模型调用）。"""
     s = str(text or "").lower()
+    s = re.sub(r"(?:上周|本周|这周)?(?:周|星期)[一二三四五六日天]", " ", s)
+    s = re.sub(r"最近\s*[0-9一二两三四五六七八九十]+\s*天", " ", s)
     for phrase in _STOP_PHRASES:
         s = s.replace(phrase, " ")
     s = _PUNCT_RE.sub(" ", s)
@@ -63,10 +66,11 @@ def extract_terms(text: str, max_terms: int = 8) -> list[str]:
     return terms[:max_terms]
 
 
-def _search(keyword: str, group_id: int | None, limit: int = 8) -> list[dict[str, Any]]:
+def _search(keyword: str, group_id: int | None, limit: int = 8,
+            start: float | None = None, end: float | None = None) -> list[dict[str, Any]]:
     try:
         return memory_recall.search_group_history(
-            keyword=keyword, group_id=group_id, limit=limit
+            keyword=keyword, group_id=group_id, limit=limit, start=start, end=end
         )
     except Exception:  # noqa: BLE001
         return []
@@ -77,19 +81,21 @@ def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
     """返回要注入的候选记忆块；没有线索或没有匹配时返回空字符串。"""
     if not has_recall_cue(text):
         return ""
-    terms = extract_terms(text)
-    if not terms:
-        return ""
     stamp = time.time() if now is None else float(now)
+    rel_start, rel_end = memory_recall.relative_range_from_text(text, now=stamp)
+    terms = extract_terms(text)
+    if not terms and rel_start is None:
+        return ""
     matched: dict[tuple[str, int], dict[str, Any]] = {}
-    weights = {"chat": 1.0, "diary": 1.2, "milestone": 1.3, "fact": 1.15}
-    for term in terms:
+    weights = {"chat": 1.0, "diary": 1.2, "milestone": 1.3, "fact": 1.15,
+               "lesson": 1.25, "image": 1.05}
+    for term in (terms or [""]):
         scope_gid = None if cross_scene else int(group_id)
-        rows = _search(term, scope_gid)
+        rows = _search(term, scope_gid, start=rel_start, end=rel_end)
         hits = memory_recall.chat_hits(rows)
         try:
             hits += memory_recall.search_knowledge(
-                term, group_id=scope_gid,
+                term, group_id=scope_gid, start=rel_start, end=rel_end,
                 user_id=(0 if cross_scene else (user_id or 0)),
             )
         except Exception:  # noqa: BLE001
@@ -103,7 +109,7 @@ def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
                 continue
             key = (source, int(hit.get("id") or 0))
             item = matched.setdefault(key, {"hit": hit, "terms": set(), "weight": weights.get(source, 1.0)})
-            item["terms"].add(term)
+            item["terms"].add(term or "__date_range__")
     if not matched:
         return ""
     ranked = sorted(
@@ -117,7 +123,7 @@ def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
     lines = memory_recall.render_memory_hits([x["hit"] for x in ranked])
     return (
         "【自动回忆·候选记忆】\n"
-        "以下是根据当前消息线索从群聊原文、日记、里程碑和事实中检索出的候选，可能只部分相关：\n"
+        "以下是根据当前消息线索从群聊原文、日记、里程碑、事实、教训和图片描述中检索出的候选，可能只部分相关：\n"
         + lines
         + "\n需要更准确的内容可用历史检索工具回查；不要编造片段里没有的细节。"
     )

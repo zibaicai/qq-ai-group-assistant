@@ -334,6 +334,34 @@ def recent_lessons_any(limit: int = 5, assistant_id: str | None = None) -> list[
     return [dict(r) for r in rows]
 
 
+def lessons_search_scoped(keyword: str = "", *, group_id: int | None = None,
+                          start: float | None = None, end: float | None = None,
+                          limit: int = 10, assistant_id: str | None = None) -> list[dict[str, Any]]:
+    """跨群/按时间检索教训（只含当前助手自己的）。"""
+    where = ["assistant_id=?"]
+    params: list[Any] = [_aid(assistant_id)]
+    kw = (keyword or "").strip()
+    if group_id is not None:
+        where.append("group_id=?")
+        params.append(int(group_id))
+    if kw:
+        where.append("(text LIKE ? OR topic LIKE ?)")
+        params.extend([f"%{kw}%", f"%{kw}%"])
+    if start is not None:
+        where.append("created>=?")
+        params.append(float(start))
+    if end is not None:
+        where.append("created<?")
+        params.append(float(end))
+    sql = (
+        "SELECT id, group_id, text, topic, created FROM lessons WHERE "
+        + " AND ".join(where) + " ORDER BY id DESC LIMIT ?"
+    )
+    with _LOCK:
+        rows = _CONN.execute(sql, params + [max(1, min(int(limit), 100))]).fetchall()
+    return [dict(r) for r in rows]
+
+
 def lesson_search(group_id: int, keyword: str, limit: int = 3,
                   assistant_id: str | None = None) -> list[dict[str, Any]]:
     kw = (keyword or "").strip()

@@ -14,6 +14,7 @@ SPECS: list[ToolSpec] = [
     files.write_note,
     self_memory.update_self,
     owner_history.search_group_history,
+    owner_history.search_memories,
     self_reflection.reflect_self,
     self_reflection.propose_self_update,
     self_reflection.approve_self_update,

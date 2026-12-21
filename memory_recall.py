@@ -1,4 +1,4 @@
-"""助手拥有的记忆读取层：跨场景读群聊原文，并统一日记/里程碑/事实。
+"""助手拥有的记忆读取层：跨场景读群聊原文，并统一日记/里程碑/事实/教训/图片描述。
 
 当前底层仍读旧的 group_log 表；group_id 在此只是“来源于哪个场景”的标签，
 不是主人/助手身份边界。权限由上层工具检查 ToolContext.is_owner 且仅私聊暴露。
@@ -51,15 +51,80 @@ def resolve_range(*, date: str | None = None, date_from: str | None = None,
     return start, end
 
 
+def relative_range_from_text(text: str, now: float | None = None) -> tuple[float | None, float | None]:
+    """从中文相对日期解析 [start, end) 本地时间戳；识别不到返回 (None,None)。"""
+    s = str(text or "")
+    stamp = time.time() if now is None else float(now)
+    today = _dt.datetime.fromtimestamp(stamp).date()
+
+    def day_start(d: _dt.date) -> float:
+        return _dt.datetime.combine(d, _dt.time.min).timestamp()
+
+    # 更具体的写法先匹配
+    m = re.search(r"上周([一二三四五六日天])", s)
+    if m:
+        idx = "一二三四五六日".index("日" if m.group(1) == "天" else m.group(1))
+        monday = today - _dt.timedelta(days=today.weekday())
+        target = monday - _dt.timedelta(days=7) + _dt.timedelta(days=idx)
+        return day_start(target), day_start(target + _dt.timedelta(days=1))
+    if "上周" in s:
+        monday = today - _dt.timedelta(days=today.weekday())
+        start = monday - _dt.timedelta(days=7)
+        return day_start(start), day_start(monday)
+    if "本周" in s or "这周" in s:
+        monday = today - _dt.timedelta(days=today.weekday())
+        return day_start(monday), stamp + 1
+    if "前天" in s:
+        d = today - _dt.timedelta(days=2)
+        return day_start(d), day_start(today - _dt.timedelta(days=1))
+    if "昨天" in s or "昨日" in s:
+        return day_start(today - _dt.timedelta(days=1)), day_start(today)
+    if "今天" in s or "今日" in s:
+        return day_start(today), stamp + 1
+    m = re.search(r"(?:周|星期)([一二三四五六日天])", s)
+    if m:
+        wd = 6 if m.group(1) in "日天" else "一二三四五六".index(m.group(1))
+        back = (today.weekday() - wd) % 7
+        target = today - _dt.timedelta(days=back)
+        return day_start(target), day_start(target + _dt.timedelta(days=1))
+    m = re.search(r"最近\s*([0-9一二两三四五六七八九十]+)\s*天", s)
+    if m:
+        raw = m.group(1).replace("两", "二")
+        if raw.isdigit():
+            n = int(raw)
+        else:
+            digits = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+            if "十" in raw:
+                left, right = raw.split("十", 1)
+                n = (digits.get(left, 1) if left else 1) * 10 + (digits.get(right, 0) if right else 0)
+            else:
+                n = digits.get(raw, 0)
+        if n > 0:
+            return stamp - n * 86400, stamp + 1
+    m = re.search(r"(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]", s)
+    if m:
+        try:
+            d = _dt.date(today.year, int(m.group(1)), int(m.group(2)))
+            if d > today:
+                d = _dt.date(today.year - 1, d.month, d.day)
+            return day_start(d), day_start(d + _dt.timedelta(days=1))
+        except ValueError:
+            pass
+    return None, None
+
+
 def search_group_history(*, keyword: str = "", group_id: int | None = None,
                          date: str | None = None, date_from: str | None = None,
                          date_to: str | None = None, days: int | None = None,
-                         limit: int = 10, now: float | None = None) -> list[dict[str, Any]]:
+                         limit: int = 10, now: float | None = None,
+                         start: float | None = None, end: float | None = None) -> list[dict[str, Any]]:
     kw = (keyword or "").strip()
-    if not kw and group_id is None and not (date or date_from or date_to or days is not None):
+    if (not kw and group_id is None and not (date or date_from or date_to or days is not None)
+            and start is None and end is None):
         raise ValueError("至少给出关键词、日期范围、最近天数或群号之一。")
-    start, end = resolve_range(date=date, date_from=date_from, date_to=date_to,
-                               days=days, now=now)
+    if start is None and end is None:
+        start, end = resolve_range(date=date, date_from=date_from, date_to=date_to,
+                                   days=days, now=now)
     return store.group_log_store.search_scoped(
         kw, group_id=group_id, start=start, end=end, limit=limit
     )
@@ -140,12 +205,52 @@ def search_knowledge(keyword: str = "", *, group_id: int | None = None,
             "when": float(row.get("valid_from") or row.get("created") or 0),
             "text": str(row.get("text") or ""), "speaker": "",
         })
+    for row in store.episodic_store.lessons_search_scoped(
+        kw, group_id=group_id, start=start, end=end, limit=n
+    ):
+        hits.append({
+            "source": "lesson", "id": int(row.get("id") or 0),
+            "group_id": int(row.get("group_id") or 0),
+            "when": float(row.get("created") or 0),
+            "text": str(row.get("text") or ""), "speaker": "",
+        })
+    for row in store.image_index_store.search_captions_scoped(
+        kw, group_id=group_id, start=start, end=end, limit=n
+    ):
+        hits.append({
+            "source": "image", "id": int(row.get("id") or 0),
+            "group_id": int(row.get("group_id") or 0),
+            "when": float(row.get("created") or 0),
+            "text": str(row.get("caption") or ""), "speaker": "",
+        })
     hits.sort(key=lambda h: (float(h.get("when") or 0), int(h.get("id") or 0)), reverse=True)
     return hits
 
 
+def search_memories(*, keyword: str = "", group_id: int | None = None,
+                    date: str | None = None, date_from: str | None = None,
+                    date_to: str | None = None, days: int | None = None,
+                    limit: int = 12, now: float | None = None,
+                    user_id: int | None = 0) -> list[dict[str, Any]]:
+    """主人私聊用的统一手动检索：群聊原文 + 日记/里程碑/事实/教训/图片描述。"""
+    kw = (keyword or "").strip()
+    if not kw and group_id is None and not (date or date_from or date_to or days is not None):
+        raise ValueError("至少给出关键词、日期范围、最近天数或群号之一。")
+    start, end = resolve_range(date=date, date_from=date_from, date_to=date_to,
+                               days=days, now=now)
+    chat_rows = store.group_log_store.search_scoped(
+        kw, group_id=group_id, start=start, end=end, limit=limit
+    )
+    hits = chat_hits(chat_rows)
+    hits += search_knowledge(kw, group_id=group_id, start=start, end=end,
+                             user_id=user_id, limit=limit)
+    hits.sort(key=lambda h: (float(h.get("when") or 0), int(h.get("id") or 0)), reverse=True)
+    return hits[:max(1, min(int(limit), 50))]
+
+
 def render_memory_hits(hits: list[dict[str, Any]]) -> str:
-    labels = {"chat": "群聊原文", "diary": "日记", "milestone": "里程碑", "fact": "事实"}
+    labels = {"chat": "群聊原文", "diary": "日记", "milestone": "里程碑", "fact": "事实",
+              "lesson": "教训", "image": "图片记忆"}
     lines = []
     for hit in hits:
         source = str(hit.get("source") or "chat")

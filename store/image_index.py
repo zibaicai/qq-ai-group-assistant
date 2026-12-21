@@ -48,6 +48,34 @@ def recent(group_id: int, limit: int = 10,
     return [dict(r) for r in rows]
 
 
+def search_captions_scoped(keyword: str = "", *, group_id: int | None = None,
+                           start: float | None = None, end: float | None = None,
+                           limit: int = 10, assistant_id: str | None = None) -> list[dict[str, Any]]:
+    """检索带 caption 的图片记忆；group_id=None 跨群（权限由调用方控制）。"""
+    where = ["assistant_id=?", "caption<>''"]
+    params: list[Any] = [_aid(assistant_id)]
+    kw = (keyword or "").strip()
+    if group_id is not None:
+        where.append("group_id=?")
+        params.append(int(group_id))
+    if kw:
+        where.append("caption LIKE ?")
+        params.append(f"%{kw}%")
+    if start is not None:
+        where.append("created>=?")
+        params.append(float(start))
+    if end is not None:
+        where.append("created<?")
+        params.append(float(end))
+    sql = (
+        "SELECT id, group_id, user_id, nick, url, kind, created, caption FROM image_index"
+        " WHERE " + " AND ".join(where) + " ORDER BY created DESC, id DESC LIMIT ?"
+    )
+    with _LOCK:
+        rows = _CONN.execute(sql, params + [max(1, min(int(limit), 100))]).fetchall()
+    return [dict(r) for r in rows]
+
+
 def set_caption(image_id: int, caption: str, now: float | None = None,
                 assistant_id: str | None = None) -> bool:
     caption = (caption or "").strip()

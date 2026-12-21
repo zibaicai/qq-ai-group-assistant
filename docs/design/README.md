@@ -34,3 +34,4 @@
 | [自我反思成长闭环-v1.md](自我反思成长闭环-v1.md) | 反思素材→提案→主人批准→历史/回滚 |
 | [记忆所有权-v6-媒体记忆.md](记忆所有权-v6-媒体记忆.md) | image_index/sticker_sends 按 assistant_id 归属 |
 | [记忆所有权-v7-称呼别名与关系.md](记忆所有权-v7-称呼别名与关系.md) | addresses/user_aliases/social 按 assistant_id 归属 |
+| [记忆召回-v3.md](记忆召回-v3.md) | 教训/图片描述、相对日期、统一手动检索 |
