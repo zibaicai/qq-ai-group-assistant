@@ -231,7 +231,7 @@ python run_tests.py images   # 只跑某个（对应 tests/selftest_images.py）
 python lint_imports.py       # 单独运行分层 / 功能模块架构检查
 ```
 
-34 个自检文件在 `tests/` 下，覆盖人格判定、插槽、自我层、场景策略、跨场景回忆、线索激活、多来源记忆、链接、称呼、认领、双通道解析、私聊 C2C、表情包、功能钩子、思考预算/截断重试、架构负例与导入方向。架构/规则文档见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
+35 个自检文件在 `tests/` 下，覆盖人格判定、插槽、自我层、场景策略、跨场景回忆、线索激活、多来源记忆、规则学习、链接、称呼、认领、双通道解析、私聊 C2C、表情包、功能钩子、思考预算/截断重试、架构负例与导入方向。架构/规则文档见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 ### 思考模型的回复预算
 

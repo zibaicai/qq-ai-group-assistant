@@ -41,7 +41,7 @@ PURE_ALLOWED = {"persona_local", "config"}
 # 功能模块允许的本地依赖（顶层名或完整模块名）
 FEATURE_ALLOWED_LOCAL = {
     "config", "feature_api", "feature_flags", "llm", "netx", "caps", "media",
-    "store", "transport", "slots", "persona", "tooling.spec",
+    "safety", "store", "transport", "slots", "persona", "tooling.spec",
 }
 FEATURE_FORBIDDEN = {
     "agent", "blocks", "main", "tooling.app", "tooling.runner", "tooling.registry",

@@ -64,6 +64,9 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   改读策略，能力里不再新增 `is_private` 分支（见 [ADR-0011](docs/adr/0011-scene-policy-v1.md)）。
 - C2C 适配器 v1：私聊准入、owner、排队、回复与发送重试已从 `main.py` 抽到
   `scene_c2c.py`；main 只保留去重、分流和兼容别名（见 [ADR-0013](docs/adr/0013-extract-c2c-scene-adapter.md)）。
+- 规则学习 v1：`features/rule_learning.py` 提供群友提案、主人批准/否决/撤销、
+  `learned_rules` 注入块与列表工具（见 [ADR-0014](docs/adr/0014-rule-learning-v1.md)）；
+  仍无 trial/核验机制。
 
 ## 2. 硬规则（可执行）
 

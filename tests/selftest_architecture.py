@@ -67,7 +67,9 @@ def main() -> None:
                 "docs/adr/0012-multi-source-memory-recall-v2.md",
                 "docs/design/多来源记忆召回-v2.md",
                 "docs/adr/0013-extract-c2c-scene-adapter.md",
-                "docs/design/QQ-C2C场景适配器.md"):
+                "docs/design/QQ-C2C场景适配器.md",
+                "docs/adr/0014-rule-learning-v1.md",
+                "docs/design/规则学习-v1.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

@@ -34,6 +34,11 @@ def load() -> None:
         mods.append(("handoff", handoff))
     except Exception as exc:  # noqa: BLE001
         print(f"[features] handoff 导入失败：{type(exc).__name__}: {exc}", flush=True)
+    try:
+        from . import rule_learning
+        mods.append(("rule_learning", rule_learning))
+    except Exception as exc:  # noqa: BLE001
+        print(f"[features] rule_learning 导入失败：{type(exc).__name__}: {exc}", flush=True)
     for name, mod in mods:
         fn = getattr(mod, "register", None)
         if not fn:

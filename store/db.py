@@ -283,6 +283,24 @@ CREATE TABLE IF NOT EXISTS lessons (
 );
 CREATE INDEX IF NOT EXISTS idx_lessons_group ON lessons(group_id, pinned, id);
 
+CREATE TABLE IF NOT EXISTS learned_rules (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id         INTEGER NOT NULL,
+    scope            TEXT    NOT NULL DEFAULT 'group',
+    user_id          INTEGER NOT NULL DEFAULT 0,
+    kind             TEXT    NOT NULL DEFAULT 'behavior',
+    content          TEXT    NOT NULL,
+    status           TEXT    NOT NULL DEFAULT 'proposed',
+    proposed_by      INTEGER NOT NULL DEFAULT 0,
+    proposed_by_name TEXT    NOT NULL DEFAULT '',
+    created_at       REAL    NOT NULL,
+    decided_at       REAL,
+    decided_by       INTEGER NOT NULL DEFAULT 0,
+    decided_by_name  TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_learned_rules_group
+    ON learned_rules(group_id, status, scope, user_id);
+
 CREATE TABLE IF NOT EXISTS image_index (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     group_id   INTEGER NOT NULL,

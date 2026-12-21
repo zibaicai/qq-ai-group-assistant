@@ -19,7 +19,7 @@ def main() -> None:
     print("== 1. 默认块的顺序 ==")
     keys = [b.key for b in slots.blocks()]
     print("  ", keys)
-    assert keys == ["rules", "canon", "self", "group_profile", "core", "milestones", "lessons",
+    assert keys == ["rules", "canon", "self", "learned_rules", "group_profile", "core", "milestones", "lessons",
                     "group_meta", "owner", "diary", "recent_images", "group_facts", "recalled_history",
                     "user_facts", "member_card",
                     "lexicon", "social", "stickers", "reflection", "address_rules", "style"], "块顺序不对"

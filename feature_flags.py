@@ -2,7 +2,7 @@
 
 用途：临时关掉某个功能（注入块/工具/链路），不用改代码、不用重启下一轮生效。
 外置功能模块（features/）统一用同名开关：stickers / image_memory / diary /
-milestones / lessons / handoff。
+milestones / lessons / handoff / rule_learning。
 """
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ DEFAULTS: dict[str, Any] = {
     "milestones": True,
     "lessons": True,
     "handoff": bool(config.HANDOFF_ENABLED),
+    "rule_learning": True,
     "groups": {},          # {"100000": {"lexicon": false, "stickers": false}}
     "tools": {},           # {"member_info": false}
 }
