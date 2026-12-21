@@ -10,7 +10,8 @@ from store.messages import add_message, recent_messages, messages_after, search_
 from store.memory import (add_fact, list_facts, facts_for, get_summary, set_summary,
                            facts_as_of, fact_timeline, forget, fact_stats,
                            core_add, core_list, core_remove, core_stats,
-                           facts_related, fact_links_of, link_stats)
+                           facts_related, fact_links_of, link_stats,
+                           facts_search_scoped)
 from store.cache import cache_get, cache_put, cache_purge
 from store.metrics import (
     log_search, count_searches, search_stats,

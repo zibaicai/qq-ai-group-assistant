@@ -37,7 +37,7 @@ def main() -> None:
 
         print("== 2. 群聊只激活本群记忆，排除当前消息 ==")
         block = memory_activation.recall_block(G1, text, cross_scene=False, now=now)
-        assert "【自动回忆·群聊片段】" in block, block
+        assert "【自动回忆·候选记忆】" in block, block
         assert str(G1) in block and str(G2) not in block and str(G3) not in block, block
         assert f"{TOKEN}定在周五讨论" in block
         assert text not in block
@@ -49,13 +49,13 @@ def main() -> None:
         cross = memory_activation.recall_block(G1, text, cross_scene=True, now=now)
         assert str(G1) in cross and str(G2) in cross and str(G3) not in cross, cross
         g_sys = agent.build_messages(G1, 1, "甲", "casual", text, is_private=False)[0]["content"]
-        assert "【自动回忆·群聊片段】" in g_sys and f"{TOKEN}定在周五讨论" in g_sys
+        assert "【自动回忆·候选记忆】" in g_sys and f"{TOKEN}定在周五讨论" in g_sys
         p_sys = agent.build_messages(888_404, 1, "甲", "casual", text, is_private=True)[0]["content"]
-        assert "【自动回忆·群聊片段】" not in p_sys
+        assert "【自动回忆·候选记忆】" not in p_sys
         po_sys = agent.build_messages(
             888_404, 1, "甲", "casual", text, is_private=True, is_owner=True
         )[0]["content"]
-        assert "【自动回忆·群聊片段】" in po_sys and str(G2) in po_sys
+        assert "【自动回忆·候选记忆】" in po_sys and str(G2) in po_sys
         print("  群聊本群 / 主人私聊跨群 / 非主人私聊不激活 OK")
     finally:
         clean()

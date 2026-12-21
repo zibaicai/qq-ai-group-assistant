@@ -39,8 +39,8 @@ def main() -> None:
     assert "群事实不应出现" not in private_text
     assert next(b for b in slots.blocks() if b.key == "stickers").scenes == ("group",)
     assert "group" in next(b for b in slots.blocks() if b.key == "self").scenes
-    gctx = _ctx(recalled_history="【自动回忆·群聊片段】\n- 候选")
-    assert "【自动回忆·群聊片段】" in slots.render_system(gctx)
+    gctx = _ctx(recalled_history="【自动回忆·候选记忆】\n- 候选")
+    assert "【自动回忆·候选记忆】" in slots.render_system(gctx)
     print("  self 保留，群块按 scene 元数据过滤 OK")
 
     print("== 3. 有事实/关系时按序拼接 ==")

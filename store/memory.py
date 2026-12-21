@@ -150,6 +150,38 @@ def list_facts(group_id: int, user_id: int = 0, limit: int = 8) -> list[str]:
     return group_rows + user_rows
 
 
+def facts_search_scoped(keyword: str = "", *, group_id: int | None = None,
+                        start: float | None = None, end: float | None = None,
+                        user_id: int | None = 0, limit: int = 10) -> list[dict[str, Any]]:
+    """检索当前有效的事实；user_id=0 只含群级，>0 含群级+该用户，None=全部。"""
+    where = ["valid_to IS NULL"]
+    params: list[Any] = []
+    kw = (keyword or "").strip()
+    if group_id is not None:
+        where.append("group_id=?")
+        params.append(int(group_id))
+    if user_id is not None:
+        where.append("user_id IN (0, ?)")
+        params.append(int(user_id))
+    if kw:
+        where.append("(text LIKE ? OR topic LIKE ?)")
+        params.extend([f"%{kw}%", f"%{kw}%"])
+    if start is not None:
+        where.append("COALESCE(valid_from, created)>=?")
+        params.append(float(start))
+    if end is not None:
+        where.append("COALESCE(valid_from, created)<?")
+        params.append(float(end))
+    sql = (
+        "SELECT id, group_id, user_id, text, topic, created, valid_from, valid_to"
+        " FROM facts WHERE " + " AND ".join(where) +
+        " ORDER BY id DESC LIMIT ?"
+    )
+    with _LOCK:
+        rows = _CONN.execute(sql, params + [max(1, min(int(limit), 100))]).fetchall()
+    return [dict(r) for r in rows]
+
+
 def facts_as_of(group_id: int, user_id: int, ts: float,
                 limit: int = 20) -> list[dict[str, Any]]:
     """某个时间点成立的事实（历史回溯用）。"""

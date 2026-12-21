@@ -63,7 +63,9 @@ def main() -> None:
                 "docs/adr/0010-cue-triggered-memory-activation-v1.md",
                 "docs/design/线索触发的记忆激活-v1.md",
                 "docs/adr/0011-scene-policy-v1.md",
-                "docs/design/场景策略-v1.md"):
+                "docs/design/场景策略-v1.md",
+                "docs/adr/0012-multi-source-memory-recall-v2.md",
+                "docs/design/多来源记忆召回-v2.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

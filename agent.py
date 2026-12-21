@@ -142,7 +142,8 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
     if text and (scene.group_context or is_owner):
         try:
             recalled_history = memory_activation.recall_block(
-                group_id, text, cross_scene=bool(not scene.group_context and is_owner)
+                group_id, text, cross_scene=bool(not scene.group_context and is_owner),
+                user_id=user_id,
             )
         except Exception as exc:  # noqa: BLE001
             print(f"[recall] activation unavailable: {type(exc).__name__}", flush=True)

@@ -60,6 +60,36 @@ def diary_search(group_id: int, keyword: str, limit: int = 3) -> list[dict[str, 
     return [dict(r) for r in rows]
 
 
+def diaries_search_scoped(keyword: str = "", *, group_id: int | None = None,
+                          date_from: str | None = None, date_to: str | None = None,
+                          limit: int = 10) -> list[dict[str, Any]]:
+    """跨群/按日期检索日记摘要；group_id 只是可选场景过滤。"""
+    where: list[str] = []
+    params: list[Any] = []
+    kw = (keyword or "").strip()
+    if group_id is not None:
+        where.append("group_id=?")
+        params.append(int(group_id))
+    if kw:
+        where.append("text LIKE ?")
+        params.append(f"%{kw}%")
+    if date_from:
+        where.append("date >= ?")
+        params.append(str(date_from))
+    if date_to:
+        where.append("date <= ?")
+        params.append(str(date_to))
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    sql = (
+        "SELECT id, group_id, date, text, importance, created FROM diaries"
+        + where_sql
+        + " ORDER BY date DESC, importance DESC, id DESC LIMIT ?"
+    )
+    with _LOCK:
+        rows = _CONN.execute(sql, params + [max(1, min(int(limit), 100))]).fetchall()
+    return [dict(r) for r in rows]
+
+
 def diary_stats(group_id: int) -> dict[str, int]:
     with _LOCK:
         c = _CONN.execute(
@@ -102,6 +132,35 @@ def recent_milestones(group_id: int, limit: int = 5) -> list[dict[str, Any]]:
             " ORDER BY occurred_at DESC LIMIT ?",
             (group_id, max(1, limit)),
         ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def milestones_search_scoped(keyword: str = "", *, group_id: int | None = None,
+                             start: float | None = None, end: float | None = None,
+                             limit: int = 10) -> list[dict[str, Any]]:
+    where: list[str] = []
+    params: list[Any] = []
+    kw = (keyword or "").strip()
+    if group_id is not None:
+        where.append("group_id=?")
+        params.append(int(group_id))
+    if kw:
+        where.append("(text LIKE ? OR kind LIKE ?)")
+        params.extend([f"%{kw}%", f"%{kw}%"])
+    if start is not None:
+        where.append("occurred_at>=?")
+        params.append(float(start))
+    if end is not None:
+        where.append("occurred_at<?")
+        params.append(float(end))
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    sql = (
+        "SELECT id, group_id, kind, text, occurred_at, importance FROM milestones"
+        + where_sql
+        + " ORDER BY occurred_at DESC, id DESC LIMIT ?"
+    )
+    with _LOCK:
+        rows = _CONN.execute(sql, params + [max(1, min(int(limit), 100))]).fetchall()
     return [dict(r) for r in rows]
 
 

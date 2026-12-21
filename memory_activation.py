@@ -73,7 +73,7 @@ def _search(keyword: str, group_id: int | None, limit: int = 8) -> list[dict[str
 
 
 def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
-                 now: float | None = None) -> str:
+                 user_id: int | None = None, now: float | None = None) -> str:
     """返回要注入的候选记忆块；没有线索或没有匹配时返回空字符串。"""
     if not has_recall_cue(text):
         return ""
@@ -81,29 +81,43 @@ def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
     if not terms:
         return ""
     stamp = time.time() if now is None else float(now)
-    matched: dict[int, dict[str, Any]] = {}
+    matched: dict[tuple[str, int], dict[str, Any]] = {}
+    weights = {"chat": 1.0, "diary": 1.2, "milestone": 1.3, "fact": 1.15}
     for term in terms:
-        rows = _search(term, None if cross_scene else int(group_id))
-        for row in rows:
-            content = str(row.get("content") or "").strip()
-            created = float(row.get("created") or 0)
+        scope_gid = None if cross_scene else int(group_id)
+        rows = _search(term, scope_gid)
+        hits = memory_recall.chat_hits(rows)
+        try:
+            hits += memory_recall.search_knowledge(
+                term, group_id=scope_gid,
+                user_id=(0 if cross_scene else (user_id or 0)),
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        for hit in hits:
+            source = str(hit.get("source") or "chat")
+            content = str(hit.get("text") or "").strip()
             # main 会先把当前消息写入 group_log；别让它自己成为“回忆”。
-            if content == str(text).strip() and abs(stamp - created) < 60:
+            if (source == "chat" and content == str(text).strip()
+                    and abs(stamp - float(hit.get("when") or 0)) < 60):
                 continue
-            rid = int(row.get("id") or 0)
-            item = matched.setdefault(rid, {"row": row, "terms": set()})
+            key = (source, int(hit.get("id") or 0))
+            item = matched.setdefault(key, {"hit": hit, "terms": set(), "weight": weights.get(source, 1.0)})
             item["terms"].add(term)
     if not matched:
         return ""
     ranked = sorted(
         matched.values(),
-        key=lambda x: (sum(len(t) for t in x["terms"]), float(x["row"].get("created") or 0)),
+        key=lambda x: (
+            sum(len(t) for t in x["terms"]) * x["weight"],
+            float(x["hit"].get("when") or 0),
+        ),
         reverse=True,
     )[:4]
-    lines = memory_recall.render_group_history([x["row"] for x in ranked])
+    lines = memory_recall.render_memory_hits([x["hit"] for x in ranked])
     return (
-        "【自动回忆·群聊片段】\n"
-        "以下是根据当前消息线索从群聊历史里检索出的候选原文，可能只部分相关：\n"
+        "【自动回忆·候选记忆】\n"
+        "以下是根据当前消息线索从群聊原文、日记、里程碑和事实中检索出的候选，可能只部分相关：\n"
         + lines
         + "\n需要更准确的内容可用历史检索工具回查；不要编造片段里没有的细节。"
     )
