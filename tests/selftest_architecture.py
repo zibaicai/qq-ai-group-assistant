@@ -91,7 +91,9 @@ def main() -> None:
                 "docs/design/记忆所有权-v7-称呼别名与关系.md",
                 "docs/adr/0025-memory-ownership-boundary.md",
                 "docs/adr/0026-memory-recall-v3.md",
-                "docs/design/记忆召回-v3.md"):
+                "docs/design/记忆召回-v3.md",
+                "docs/adr/0027-rule-learning-v2.md",
+                "docs/design/规则学习-v2.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

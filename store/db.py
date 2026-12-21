@@ -338,6 +338,10 @@ CREATE TABLE IF NOT EXISTS learned_rules (
     status           TEXT    NOT NULL DEFAULT 'proposed',
     proposed_by      INTEGER NOT NULL DEFAULT 0,
     proposed_by_name TEXT    NOT NULL DEFAULT '',
+    evidence         TEXT    NOT NULL DEFAULT '',
+    confidence       REAL    NOT NULL DEFAULT 0.0,
+    expires_at       REAL,
+    questioned_reason TEXT   NOT NULL DEFAULT '',
     created_at       REAL    NOT NULL,
     decided_at       REAL,
     decided_by       INTEGER NOT NULL DEFAULT 0,
@@ -345,6 +349,25 @@ CREATE TABLE IF NOT EXISTS learned_rules (
 );
 CREATE INDEX IF NOT EXISTS idx_learned_rules_group
     ON learned_rules(group_id, status, scope, user_id);
+
+CREATE TABLE IF NOT EXISTS style_samples (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id     TEXT    NOT NULL DEFAULT '',
+    group_id         INTEGER NOT NULL,
+    scope            TEXT    NOT NULL DEFAULT 'user',
+    user_id          INTEGER NOT NULL DEFAULT 0,
+    user_text        TEXT    NOT NULL,
+    bot_text         TEXT    NOT NULL,
+    status           TEXT    NOT NULL DEFAULT 'proposed',
+    proposed_by      INTEGER NOT NULL DEFAULT 0,
+    proposed_by_name TEXT    NOT NULL DEFAULT '',
+    created_at       REAL    NOT NULL,
+    decided_at       REAL,
+    decided_by       INTEGER NOT NULL DEFAULT 0,
+    decided_by_name  TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_style_samples_group
+    ON style_samples(assistant_id, group_id, status, scope, user_id);
 
 CREATE TABLE IF NOT EXISTS image_index (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -545,6 +568,15 @@ with _LOCK, _CONN:
         "CREATE INDEX IF NOT EXISTS idx_learned_rules_owner"
         " ON learned_rules(assistant_id, group_id, status, scope, user_id)"
     )
+    _rl_new = [r["name"] for r in _CONN.execute("PRAGMA table_info(learned_rules)").fetchall()]
+    if "evidence" not in _rl_new:
+        _CONN.execute("ALTER TABLE learned_rules ADD COLUMN evidence TEXT NOT NULL DEFAULT ''")
+    if "confidence" not in _rl_new:
+        _CONN.execute("ALTER TABLE learned_rules ADD COLUMN confidence REAL NOT NULL DEFAULT 0.0")
+    if "expires_at" not in _rl_new:
+        _CONN.execute("ALTER TABLE learned_rules ADD COLUMN expires_at REAL")
+    if "questioned_reason" not in _rl_new:
+        _CONN.execute("ALTER TABLE learned_rules ADD COLUMN questioned_reason TEXT NOT NULL DEFAULT ''")
     _icols = [r["name"] for r in _CONN.execute("PRAGMA table_info(image_index)").fetchall()]
     if "assistant_id" not in _icols:
         _CONN.execute("ALTER TABLE image_index ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
