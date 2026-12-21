@@ -33,5 +33,6 @@
 | [0027](0027-rule-learning-v2.md) | 规则学习 v2（试行、待核实、证据、到期与说话示例） | Accepted |
 | [0028](0028-stickers-p1.md) | 表情包 P1（检索/预览/发送、工具图片回传、自动标注） | Accepted |
 | [0029](0029-stickers-p2-feedback-vector.md) | 表情包 P2（群内反馈学习与轻量本地向量检索） | Accepted |
+| [0030](0030-stickers-p2-group-candidates.md) | 表情包 P2（群图片自动候选与审核入包） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

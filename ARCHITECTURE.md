@@ -92,7 +92,8 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   待确认队列、本地 `scripts/stickers_admin.py`（见 [ADR-0028](docs/adr/0028-stickers-p1.md)）；
   P2：群反馈（普通成员 2 次 bad / 主人 1 次 bad 按群禁用，`clear_feedback` 恢复）和
   本地字符 n-gram 向量回退检索（见 [ADR-0029](docs/adr/0029-stickers-p2-feedback-vector.md)）；
-  群图自动收集、真实主库素材测试与 WebUI 仍待做。
+  群图片候选自动收集（opt-in、默认关闭）及审核入包（见
+  [ADR-0030](docs/adr/0030-stickers-p2-group-candidates.md)）；真实主库素材测试与 WebUI 仍待做。
 - 自我成长闭环 v1：`self_reflections`（提案）+ `assistant_self_history`（历史）+
   仅主人私聊的 `reflect_self / propose_self_update / approve_self_update /
   reject_self_update / list_* / rollback_self_update`；主人确认后才写入自我

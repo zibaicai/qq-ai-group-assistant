@@ -406,6 +406,22 @@ CREATE TABLE IF NOT EXISTS sticker_feedback (
     updated      REAL    NOT NULL,
     PRIMARY KEY (assistant_id, group_id, sticker)
 );
+
+CREATE TABLE IF NOT EXISTS sticker_candidates (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT    NOT NULL DEFAULT '',
+    group_id     INTEGER NOT NULL,
+    image_id     INTEGER NOT NULL DEFAULT 0,
+    url          TEXT    NOT NULL DEFAULT '',
+    user_id      INTEGER NOT NULL DEFAULT 0,
+    nick         TEXT    NOT NULL DEFAULT '',
+    caption      TEXT    NOT NULL DEFAULT '',
+    status       TEXT    NOT NULL DEFAULT 'pending',
+    created      REAL    NOT NULL,
+    decided_at   REAL
+);
+CREATE INDEX IF NOT EXISTS idx_sticker_candidates_pending
+    ON sticker_candidates(assistant_id, group_id, status, id);
 """
 
 with _CONN:

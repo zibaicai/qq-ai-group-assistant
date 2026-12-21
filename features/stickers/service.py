@@ -1,8 +1,11 @@
 """表情包功能：提示块、回复后处理、同步与清理钩子。"""
 from __future__ import annotations
 
+import time
+
 import persona
 import caps
+import config
 import store
 import feature_api
 
@@ -99,6 +102,28 @@ def on_daily(**_kw) -> None:
         print(f"[stickers] 记录清理失败：{type(exc).__name__}", flush=True)
 
 
+def on_message(*, group_id, user_id, nick, images, log_id=0, **_kw) -> None:
+    """可选：把群图片加入表情候选队列（默认关闭，仅主库；审核后才入包）。"""
+    if not config.STICKER_AUTO_COLLECT or not config.STICKERS_MASTER or not images:
+        return
+    try:
+        gid = int(group_id)
+        now = time.time()
+        if (store.sticker_log_store.candidate_count_since(gid, now - 86400)
+                >= config.STICKER_AUTO_COLLECT_DAILY):
+            return
+        for url in images[:2]:
+            row = store.image_index_store.find_recent_by_url(gid, str(url), within=120, now=now)
+            if not row:
+                continue
+            store.sticker_log_store.candidate_add(
+                gid, int(row["id"]), str(url), user_id=int(user_id or 0),
+                nick=str(nick or ""), caption=str(row.get("caption") or ""), now=now,
+            )
+    except Exception as exc:  # noqa: BLE001
+        print(f"[stickers] 候选收集异常：{type(exc).__name__}", flush=True)
+
+
 def register() -> None:
     feature_api.register_block("stickers", order=96, budget=0, required=False,
                                render=render_block, feature="stickers",
@@ -107,3 +132,4 @@ def register() -> None:
     feature_api.register_hook("startup", on_startup, feature="stickers", priority=50)
     feature_api.register_hook("tick", on_tick, feature="stickers", priority=50)
     feature_api.register_hook("daily", on_daily, feature="stickers", priority=50)
+    feature_api.register_hook("on_message", on_message, feature="stickers", priority=40)

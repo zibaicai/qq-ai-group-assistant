@@ -534,6 +534,41 @@ def admin_pending(limit: int = 30) -> list[str]:
     return out
 
 
+def admin_candidates(group_id: int, limit: int = 20) -> list[str]:
+    out = []
+    for c in store.sticker_log_store.candidate_list(int(group_id), limit=limit):
+        bits = [f"C#{c['id']}", f"图片#{c['image_id']}", str(c.get("nick") or "某人")]
+        if c.get("caption"):
+            bits.append(str(c["caption"])[:60])
+        else:
+            bits.append("（未看过）")
+        out.append(" | ".join(bits))
+    return out
+
+
+def admin_accept_candidate(candidate_id: int, group_id: int, pack: str = "candidate",
+                           auto_tag: bool = True) -> tuple[bool, str]:
+    c = store.sticker_log_store.candidate_get(int(candidate_id))
+    if not c or int(c.get("group_id") or 0) != int(group_id):
+        return False, "本群没有这条候选。"
+    if c.get("status") != "pending":
+        return False, "这条候选已经处理过了。"
+    ok, msg = admin_add_from_image(int(group_id), int(c["image_id"]), pack=pack, auto_tag=auto_tag)
+    if not ok:
+        return False, msg
+    store.sticker_log_store.candidate_decide(int(candidate_id), "accepted")
+    return True, f"已从候选 C#{candidate_id} 入包：{msg}"
+
+
+def admin_reject_candidate(candidate_id: int, group_id: int) -> tuple[bool, str]:
+    c = store.sticker_log_store.candidate_get(int(candidate_id))
+    if not c or int(c.get("group_id") or 0) != int(group_id):
+        return False, "本群没有这条候选。"
+    if not store.sticker_log_store.candidate_decide(int(candidate_id), "rejected"):
+        return False, "这条候选已经处理过了。"
+    return True, f"已丢弃候选 C#{candidate_id}。"
+
+
 def auto_tag_data_url(data_url: str) -> tuple[dict[str, Any], str]:
     """VLM 结构化标注；失败返回 ({}, reason)，不抛异常。"""
     system = (

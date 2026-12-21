@@ -15,10 +15,12 @@ _LIST_KEYS = ("scenes", "intents", "emotions", "tones", "avoids")
 @tool(
     name="sticker_admin",
     description=(
-        "管理表情包图库（仅主人、且只在主库/云端可用）。action=add/list/pending/verify/disable/enable/tag/clear_feedback。"
+        "管理表情包图库（仅主人、且只在主库/云端可用）。action=add/list/pending/candidates/"
+        "accept_candidate/reject_candidate/verify/disable/enable/tag/clear_feedback。"
         "add 用【最近的图片】里的编号把图收进表情包，可附场景/意图/情绪/语气标签；"
         "未给标签时默认让视觉模型自动标注并标为未确认，需 verify 后才能用于快路；"
-        "pending 列出待确认的表情；"
+        "pending 列出待确认的表情；candidates 列出群图片候选；"
+        "accept_candidate/reject_candidate 用 candidate_id 审核候选（接受会 VLM 自动标注为待确认）；"
         "list 看图库；verify/disable/enable 用 sticker_id；tag 改标签/描述。"
         "正常发表情不需要调用本工具：模型按【表情包】块里的标签在回复末尾写 [[表情:标签]] 即可；"
         "如果上下文中没有【表情包】块，不要写 [[表情:...]]，直接用文字回复。"
@@ -26,10 +28,13 @@ _LIST_KEYS = ("scenes", "intents", "emotions", "tones", "avoids")
     parameters={
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["add", "list", "pending", "verify", "disable", "enable", "tag", "clear_feedback"]},
+            "action": {"type": "string", "enum": ["add", "list", "pending", "candidates",
+                                                   "accept_candidate", "reject_candidate",
+                                                   "verify", "disable", "enable", "tag", "clear_feedback"]},
             "auto_tag": {"type": "boolean", "description": "add 用：是否让 VLM 自动标注（未给手动标签时默认 true）"},
             "image_id": {"type": "integer", "description": "add 用：最近图片的编号（【最近的图片】里的 #编号）"},
             "sticker_id": {"type": "string", "description": "verify/disable/enable/tag 用：表情编号"},
+            "candidate_id": {"type": "integer", "description": "accept_candidate/reject_candidate 用：候选编号"},
             "pack": {"type": "string", "description": "add 用：放进哪个包，默认 default"},
             "category": {"type": "string"},
             "description": {"type": "string"},
@@ -64,6 +69,21 @@ def sticker_admin(args: dict[str, Any], ctx: ToolContext) -> str:
     if action == "pending":
         rows = stickers.admin_pending(30)
         return "\n".join(rows) if rows else "没有待确认的表情。"
+    if action == "candidates":
+        rows = stickers.admin_candidates(int(ctx.group_id), 20)
+        return "\n".join(rows) if rows else "没有待审核的群图片候选。"
+    if action in ("accept_candidate", "reject_candidate"):
+        try:
+            cid = int(args.get("candidate_id"))
+        except (TypeError, ValueError):
+            return "需要 candidate_id（候选编号）。"
+        if action == "accept_candidate":
+            ok, msg = stickers.admin_accept_candidate(
+                cid, int(ctx.group_id), pack=str(args.get("pack") or "candidate"), auto_tag=True
+            )
+        else:
+            ok, msg = stickers.admin_reject_candidate(cid, int(ctx.group_id))
+        return f"{'已处理' if ok else '失败'}：{msg}"
     if action == "add":
         try:
             image_id = int(args.get("image_id"))

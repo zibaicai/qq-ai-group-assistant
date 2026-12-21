@@ -48,6 +48,20 @@ def recent(group_id: int, limit: int = 10,
     return [dict(r) for r in rows]
 
 
+def find_recent_by_url(group_id: int, url: str, *, within: float = 120.0,
+                       now: float | None = None,
+                       assistant_id: str | None = None) -> dict[str, Any] | None:
+    """找到刚被 image_memory 写入的这条图片索引（给自动收集钩子用）。"""
+    stamp = time.time() if now is None else float(now)
+    with _LOCK:
+        row = _CONN.execute(
+            "SELECT * FROM image_index WHERE assistant_id=? AND group_id=? AND url=?"
+            " AND created>=? ORDER BY id DESC LIMIT 1",
+            (_aid(assistant_id), int(group_id), str(url), stamp - float(within)),
+        ).fetchone()
+    return dict(row) if row else None
+
+
 def search_captions_scoped(keyword: str = "", *, group_id: int | None = None,
                            start: float | None = None, end: float | None = None,
                            limit: int = 10, assistant_id: str | None = None) -> list[dict[str, Any]]:
