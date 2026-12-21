@@ -28,7 +28,7 @@ DEFAULTS: dict[str, str] = {
     "goals": "成为一个连续、可信、有自己的判断和成长的助手。",
 }
 
-_LABELS = {
+LABELS = {
     "name": "名字",
     "origin": "来历",
     "self_narrative": "我眼中的自己",
@@ -79,7 +79,7 @@ def render_block(assistant_id: str | None = None) -> str:
     for key in _KEY_ORDER:
         value = str(data.get(key) or "").strip()
         if value:
-            lines.append(f"- {_LABELS[key]}：{value}")
+            lines.append(f"- {LABELS[key]}：{value}")
     if not lines:
         return ""
     return "【自我档案】\n" + "\n".join(lines)

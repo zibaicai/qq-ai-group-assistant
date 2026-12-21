@@ -134,6 +134,7 @@ Windows 的启动/守护脚本在 `scripts/`：`start.bat`、`stop.bat`、`resta
 | `REPLY_WITH_AT` | 是否 @ 提问者回复 |
 | `C2C_ENABLED` | 是否接受 QQ 官方私聊（默认开启；仍受白名单限制） |
 | `C2C_ALLOW_FROM` | 允许私聊的 user_openid，逗号分隔；主人已映射账号自动允许 |
+| `C2C_OWNER_FROM` | 额外声明属于主人的 C2C user_openid，逗号分隔（用于 `update_self` 等主人权限） |
 
 完整列表见 `.env.example`。
 
@@ -154,6 +155,8 @@ QQ 官方通道的 `C2C_MESSAGE_CREATE` 现在按独立私聊场景处理，不�
 - 使用独立的私聊会话与上下文，不注入群背景/群事实/群成员卡/群梗/里程碑/日记；
   不写群聊日志，不进入群聊功能钩子
 - 工具按场景过滤：群专用工具（群情/成员/设置称呼、表情包管理、看图等）不在私聊提供
+- 主人在私聊里明确要求时，助手可用 `update_self` 更新自己的核心自我档案（名字、来历、
+  自我叙事、价值观、边界、目标）；仅已映射主人或 `C2C_OWNER_FROM` 中的账号可用。
 - 详细设计与决策见 [docs/design/私聊-C2C-设计.md](./docs/design/私聊-C2C-设计.md)、
   [ADR-0005](./docs/adr/0005-private-chat-c2c.md)
 

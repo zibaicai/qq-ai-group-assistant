@@ -22,6 +22,7 @@ class ToolContext:
     raw_text: str = ""
     is_private: bool = False
     is_admin: bool = False
+    is_owner: bool = False
 
 
 @dataclass(slots=True)

@@ -58,6 +58,7 @@ def main_test() -> None:
 
     print("== 2. 私聊访问策略 ==")
     old_enabled, old_allow = config.C2C_ENABLED, config.C2C_ALLOW_FROM
+    old_owner = getattr(config, "C2C_OWNER_FROM", set())
     try:
         config.C2C_ENABLED = True
         config.C2C_ALLOW_FROM = {OPENID}
@@ -67,8 +68,13 @@ def main_test() -> None:
         config.C2C_ENABLED = False
         config.C2C_ALLOW_FROM = {OPENID}
         assert main._private_allowed(ev, 999_999_999) is False
+        config.C2C_OWNER_FROM = {OPENID}
+        assert main._private_owner(ev, 999_999_999) is True
+        config.C2C_OWNER_FROM = set()
+        assert main._private_owner(ev, 999_999_999) is False
     finally:
         config.C2C_ENABLED, config.C2C_ALLOW_FROM = old_enabled, old_allow
+        config.C2C_OWNER_FROM = old_owner
     print("  白名单/关闭/未授权拒绝 OK")
 
     print("== 3. 事件去重 ==")
@@ -132,7 +138,7 @@ def main_test() -> None:
     for name in ("group_info", "member_info", "set_address", "set_bot_alias",
                  "sticker_admin", "view_image", "record_correction"):
         assert name in group_tools and name not in private_tools, name
-    for name in ("web_search", "web_fetch", "remember", "recall_memory", "write_note"):
+    for name in ("web_search", "web_fetch", "remember", "recall_memory", "write_note", "update_self"):
         assert name in private_tools, name
     denied = toolapp.runner.invoke(
         "group_info", {"what": "summary"}, ToolContext(is_private=True, group_id=GID)
@@ -151,22 +157,22 @@ def main_test() -> None:
             sent.append((group_key, text, kwargs.get("reply_to")))
             return {"status": "ok"}
 
-    def fake_run(gid, uid, nick, text, images=None, *, is_private=False):
-        calls.append((gid, uid, text, is_private))
+    def fake_run(gid, uid, nick, text, images=None, *, is_private=False, is_owner=None):
+        calls.append((gid, uid, text, is_private, is_owner))
         return main.agent.AgentReply("私聊回复", "casual")
 
     main.agent.run_agent = fake_run
     main.transport.current = lambda: FakeTransport()
     try:
         main._private_pending[GID2] = [
-            (f"c2c:{OPENID}", UID, "叶洛", "你好", [], "MID-FLUSH-1")
+            (f"c2c:{OPENID}", UID, "叶洛", "你好", [], "MID-FLUSH-1", True)
         ]
         main._flush_private(GID2)
     finally:
         main.agent.run_agent = old_run
         main.transport.current = old_current
         main._private_pending.pop(GID2, None)
-    assert calls == [(GID2, UID, "你好", True)], calls
+    assert calls == [(GID2, UID, "你好", True, True)], calls
     assert sent == [(f"c2c:{OPENID}", "私聊回复", "MID-FLUSH-1")], sent
     history = store.recent_messages(GID2, 10)
     assert [m["content"] for m in history] == ["私聊回复"], history

@@ -71,7 +71,7 @@ _timers: dict[int, threading.Timer] = {}
 _locks: dict[int, threading.Lock] = {}
 _cooldown: dict[tuple[int, int], float] = {}
 _alias_cooldown: dict[tuple[int, int], float] = {}
-_private_pending: dict[int, list[tuple[str, int, str, str, list[str], str | None]]] = {}
+_private_pending: dict[int, list[tuple[str, int, str, str, list[str], str | None, bool]]] = {}
 _private_timers: dict[int, threading.Timer] = {}
 _seen_events: dict[str, float] = {}
 _seen_guard = threading.Lock()
@@ -149,6 +149,17 @@ def _private_allowed(ev: Any, uid: int) -> bool:
     return bool(candidates & set(config.C2C_ALLOW_FROM or ()))
 
 
+def _private_owner(ev: Any, uid: int) -> bool:
+    """私聊中的主人：已映射主人 uid，或显式 C2C_OWNER_FROM 名单。"""
+    try:
+        if store.address_store.is_owner_uid(uid):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    ext = str(getattr(ev, "external_id", "") or "").strip()
+    return bool(ext and ext in set(getattr(config, "C2C_OWNER_FROM", ()) or ()))
+
+
 def _send_private_denial(ev: Any) -> None:
     try:
         resp = transport.current().send(
@@ -173,10 +184,11 @@ def _handle_private_event(ev: Any) -> None:
         gid = int(ev.group_id)
         if not gid:
             return
+        owner = _private_owner(ev, uid)
         log(f"[c2c] 收到私聊 user={ev.nick or '某人'}({uid}) len={len(text)} images={len(images)}")
         with _state_guard:
             _private_pending.setdefault(gid, []).append(
-                (ev.group_key, uid, ev.nick, text, images, ev.reply_to)
+                (ev.group_key, uid, ev.nick, text, images, ev.reply_to, owner)
             )
             if gid in _private_timers:
                 _private_timers[gid].cancel()
@@ -301,15 +313,16 @@ def _flush_private(group_id: int) -> None:
             _private_timers[group_id].start()
         return
     try:
-        group_key, uid, nick, text, images, reply_to = batch[-1]
+        group_key, uid, nick, text, images, reply_to, owner = batch[-1]
         if len(batch) > 1:
-            text = "\n".join(f"[{n}]: {t}" for _, _, n, t, _, _ in batch)
-            for _, _, _, _, imgs, _ in batch:
+            text = "\n".join(f"[{n}]: {t}" for _, _, n, t, _, _, _ in batch)
+            for _, _, _, _, imgs, _, _ in batch:
                 images = images + [u for u in imgs if u not in images]
         images = images[:3]
         log(f"[c2c] 处理 {len(batch)} 条，图片 {len(images)} 张")
         result = agent.run_agent(
-            int(group_id), int(uid), nick, text, images, is_private=True
+            int(group_id), int(uid), nick, text, images,
+            is_private=True, is_owner=owner,
         )
         reply, banned = safety.sanitize_reply(result.text)
         if banned:

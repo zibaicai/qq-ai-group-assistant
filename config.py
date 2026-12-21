@@ -231,6 +231,12 @@ C2C_ALLOW_FROM: set[str] = {
     x.strip() for x in env("C2C_ALLOW_FROM", "").replace("，", ",").split(",")
     if x.strip()
 }
+# 额外声明哪些 C2C user_openid 是主人（用于自我更新等主人权限）。
+# C2C_ALLOW_FROM 只表示允许私聊；不自动等于主人。
+C2C_OWNER_FROM: set[str] = {
+    x.strip() for x in env("C2C_OWNER_FROM", "").replace("，", ",").split(",")
+    if x.strip()
+}
 
 
 def is_owner(user_id: int | str) -> bool:

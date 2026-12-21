@@ -263,7 +263,8 @@ def _retry_reply(messages: list[dict[str, Any]], *, mode: str, base_max_tokens: 
 
 
 def run_agent(group_id: int, user_id: int, nick: str, text: str,
-              images: list[str] | None = None, *, is_private: bool = False) -> AgentReply:
+              images: list[str] | None = None, *, is_private: bool = False,
+              is_owner: bool | None = None) -> AgentReply:
     """处理一条（或合并后的）消息，返回要发到群里的文本。"""
     images = images or []
     stored = text or (f"[图片×{len(images)}]" if images else "")
@@ -287,8 +288,14 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
             parts[0]["text"] += "\n（用户发来的图片无法读取，请说明你看不到图片）"
         messages[-1] = {"role": "user", "content": parts}
     turn_id = f"{group_id}:{user_id}:{int(time.time() * 1000)}"
+    if is_owner is None:
+        try:
+            is_owner = store.address_store.is_owner_uid(user_id)
+        except Exception:  # noqa: BLE001
+            is_owner = False
     tctx = ToolContext(group_id=group_id, user_id=user_id, nick=nick,
-                       turn_id=turn_id, raw_text=text, is_private=is_private)
+                       turn_id=turn_id, raw_text=text, is_private=is_private,
+                       is_owner=bool(is_owner))
     for _ in range(config.MAX_TOOL_ROUNDS):
         params = persona.sampling(mode)
         payload = {
