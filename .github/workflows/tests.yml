@@ -26,6 +26,31 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Full self tests and architecture checks
-        run: python run_tests.py
+        shell: bash
+        run: |
+          set -o pipefail
+          python run_tests.py 2>&1 | tee ci-test.log
+      - name: Surface failing test lines as annotations
+        if: failure()
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("ci-test.log")
+          if not p.exists():
+              raise SystemExit(0)
+          lines = p.read_text(errors="replace").splitlines()
+          picked = []
+          for i, line in enumerate(lines):
+              if "Traceback (most recent call last)" in line:
+                  picked.extend(lines[i:i + 14])
+          picked.extend(lines[-22:])
+          seen = set()
+          for line in picked:
+              line = line.replace("%", "%25").replace("\r", "").replace("\n", " ")[:1200]
+              if line and line not in seen:
+                  seen.add(line)
+                  print("::error::" + line)
+          PY
       - name: Import direction lint
         run: python lint_imports.py
