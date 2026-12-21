@@ -28,3 +28,4 @@
 | [QQ群聊场景适配器.md](QQ群聊场景适配器.md) | 群聊触发/队列/回复/主动发言流程从 main 抽离 |
 | [记忆所有权-v1-事实层.md](记忆所有权-v1-事实层.md) | facts/fact_links 按 assistant_id 归属 |
 | [记忆所有权-v2-群聊日志.md](记忆所有权-v2-群聊日志.md) | group_log 按 assistant_id 归属与清理 |
+| [记忆所有权-v3-对话与摘要.md](记忆所有权-v3-对话与摘要.md) | messages/summaries 按 assistant_id 归属 |

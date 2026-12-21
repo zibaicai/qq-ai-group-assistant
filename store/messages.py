@@ -3,47 +3,59 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from store.db import _CONN, _LOCK, DATA_DIR
+import config
+from store.db import _CONN, _LOCK
+
+
+def _aid(assistant_id: str | None = None) -> str:
+    return str(assistant_id or config.ASSISTANT_ID)
 
 
 def add_message(group_id: int, user_id: int, nick: str, role: str, content: str,
-                pinned: bool = False) -> int:
+                pinned: bool = False, assistant_id: str | None = None) -> int:
     with _LOCK, _CONN:
         cur = _CONN.execute(
-            "INSERT INTO messages(group_id,user_id,nick,role,content,chars,pinned,created)"
-            " VALUES (?,?,?,?,?,?,?,?)",
-            (group_id, user_id, nick, role, content, len(content), int(pinned), time.time()),
+            "INSERT INTO messages(assistant_id,group_id,user_id,nick,role,content,chars,pinned,created)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (_aid(assistant_id), group_id, user_id, nick, role, content, len(content),
+             int(pinned), time.time()),
         )
         return int(cur.lastrowid)
 
-def recent_messages(group_id: int, limit: int = 40) -> list[dict[str, Any]]:
+
+def recent_messages(group_id: int, limit: int = 40,
+                    assistant_id: str | None = None) -> list[dict[str, Any]]:
     with _LOCK:
         rows = _CONN.execute(
-            "SELECT * FROM messages WHERE group_id=? ORDER BY id DESC LIMIT ?",
-            (group_id, limit),
+            "SELECT * FROM messages WHERE assistant_id=? AND group_id=?"
+            " ORDER BY id DESC LIMIT ?",
+            (_aid(assistant_id), group_id, limit),
         ).fetchall()
     return [dict(r) for r in reversed(rows)]
 
-def messages_after(group_id: int, after_id: int, limit: int = 200) -> list[dict[str, Any]]:
+
+def messages_after(group_id: int, after_id: int, limit: int = 200,
+                   assistant_id: str | None = None) -> list[dict[str, Any]]:
     with _LOCK:
         rows = _CONN.execute(
-            "SELECT * FROM messages WHERE group_id=? AND id>? ORDER BY id ASC LIMIT ?",
-            (group_id, after_id, limit),
+            "SELECT * FROM messages WHERE assistant_id=? AND group_id=? AND id>?"
+            " ORDER BY id ASC LIMIT ?",
+            (_aid(assistant_id), group_id, after_id, limit),
         ).fetchall()
     return [dict(r) for r in rows]
 
-def search_messages(group_id: int, keyword: str, limit: int = 5, scan: int = 3000) -> list[dict[str, Any]]:
-    """按关键词检索本群消息。
 
-    优先用 FTS5（trigram，按 bm25 排序）；关键词少于 3 字或 FTS 不可用时回退 LIKE。
-    """
+def search_messages(group_id: int, keyword: str, limit: int = 5, scan: int = 3000,
+                    assistant_id: str | None = None) -> list[dict[str, Any]]:
+    """按关键词检索本群消息。优先 FTS5 trigram，短词/不可用时回退 LIKE。"""
     kw = (keyword or "").strip()
     if not kw:
         return []
+    aid = _aid(assistant_id)
 
     if len(kw) >= 3 and _fts_ready():
         try:
-            rows = _search_fts(group_id, kw, limit)
+            rows = _search_fts(group_id, kw, limit, assistant_id=aid)
             if rows:
                 return rows
         except Exception as exc:  # noqa: BLE001
@@ -53,9 +65,9 @@ def search_messages(group_id: int, keyword: str, limit: int = 5, scan: int = 300
     with _LOCK:
         rows = _CONN.execute(
             "SELECT id, nick, role, content, created FROM messages"
-            " WHERE group_id=? AND content LIKE ?"
+            " WHERE assistant_id=? AND group_id=? AND content LIKE ?"
             " ORDER BY id DESC LIMIT ?",
-            (group_id, like, limit),
+            (aid, group_id, like, limit),
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -68,22 +80,34 @@ def _fts_ready() -> bool:
         return False
 
 
-def _search_fts(group_id: int, keyword: str, limit: int) -> list[dict[str, Any]]:
+def _search_fts(group_id: int, keyword: str, limit: int,
+                assistant_id: str | None = None) -> list[dict[str, Any]]:
     """FTS5 子串检索：用引号包成短语，避免语法字符干扰。"""
     phrase = '"' + keyword.replace('"', '""') + '"'
     with _LOCK:
         rows = _CONN.execute(
             "SELECT m.id, m.nick, m.role, m.content, m.created"
             " FROM messages_fts f JOIN messages m ON m.id = f.rowid"
-            " WHERE messages_fts MATCH ? AND m.group_id=?"
+            " WHERE messages_fts MATCH ? AND m.assistant_id=? AND m.group_id=?"
             " ORDER BY bm25(messages_fts) LIMIT ?",
-            (phrase, group_id, limit),
+            (phrase, _aid(assistant_id), group_id, limit),
         ).fetchall()
     return [dict(r) for r in rows]
 
-def stats(group_id: int) -> dict[str, int]:
+
+def stats(group_id: int, assistant_id: str | None = None) -> dict[str, int]:
+    aid = _aid(assistant_id)
     with _LOCK:
-        m = _CONN.execute("SELECT COUNT(*) c FROM messages WHERE group_id=?", (group_id,)).fetchone()["c"]
-        f = _CONN.execute("SELECT COUNT(*) c FROM facts WHERE group_id=?", (group_id,)).fetchone()["c"]
-        s = _CONN.execute("SELECT COUNT(*) c FROM summaries WHERE group_id=?", (group_id,)).fetchone()["c"]
+        m = _CONN.execute(
+            "SELECT COUNT(*) c FROM messages WHERE assistant_id=? AND group_id=?",
+            (aid, group_id),
+        ).fetchone()["c"]
+        f = _CONN.execute(
+            "SELECT COUNT(*) c FROM facts WHERE assistant_id=? AND group_id=?",
+            (aid, group_id),
+        ).fetchone()["c"]
+        s = _CONN.execute(
+            "SELECT COUNT(*) c FROM summaries WHERE assistant_id=? AND group_id=?",
+            (aid, group_id),
+        ).fetchone()["c"]
     return {"messages": m, "facts": f, "summaries": s}

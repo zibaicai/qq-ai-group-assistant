@@ -15,6 +15,7 @@ _CONN.row_factory = sqlite3.Row
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT NOT NULL DEFAULT '',
     group_id  INTEGER NOT NULL,
     user_id   INTEGER NOT NULL,
     nick      TEXT,
@@ -39,6 +40,7 @@ CREATE INDEX IF NOT EXISTS idx_fact_group ON facts(group_id, id);
 
 CREATE TABLE IF NOT EXISTS summaries (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT NOT NULL DEFAULT '',
     group_id INTEGER NOT NULL,
     upto_id  INTEGER NOT NULL,
     text     TEXT NOT NULL,
@@ -402,6 +404,21 @@ with _LOCK, _CONN:
     _CONN.execute(
         "CREATE INDEX IF NOT EXISTS idx_glog_owner"
         " ON group_log(assistant_id, group_id, created)"
+    )
+    _mcols = [r["name"] for r in _CONN.execute("PRAGMA table_info(messages)").fetchall()]
+    if "assistant_id" not in _mcols:
+        _CONN.execute("ALTER TABLE messages ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
+    _CONN.execute("UPDATE messages SET assistant_id=? WHERE assistant_id=''", (ASSISTANT_ID,))
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_msg_owner ON messages(assistant_id, group_id, id)"
+    )
+    _scols = [r["name"] for r in _CONN.execute("PRAGMA table_info(summaries)").fetchall()]
+    if "assistant_id" not in _scols:
+        _CONN.execute("ALTER TABLE summaries ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
+    _CONN.execute("UPDATE summaries SET assistant_id=? WHERE assistant_id=''", (ASSISTANT_ID,))
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_summary_owner"
+        " ON summaries(assistant_id, group_id, id)"
     )
 
 

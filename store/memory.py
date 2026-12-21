@@ -258,25 +258,29 @@ def fact_stats(group_id: int, assistant_id: str | None = None) -> dict[str, int]
     return {"active": int(row["active"] or 0), "expired": int(row["expired"] or 0)}
 
 
-def get_summary(group_id: int) -> tuple[int, str]:
+def get_summary(group_id: int, assistant_id: str | None = None) -> tuple[int, str]:
+    aid = _aid(assistant_id)
     with _LOCK:
         row = _CONN.execute(
-            "SELECT upto_id, text FROM summaries WHERE group_id=? ORDER BY id DESC LIMIT 1",
-            (group_id,),
+            "SELECT upto_id, text FROM summaries WHERE assistant_id=? AND group_id=?"
+            " ORDER BY id DESC LIMIT 1",
+            (aid, group_id),
         ).fetchone()
     return (int(row["upto_id"]), row["text"]) if row else (0, "")
 
 
-def set_summary(group_id: int, upto_id: int, text: str) -> None:
+def set_summary(group_id: int, upto_id: int, text: str,
+                assistant_id: str | None = None) -> None:
+    aid = _aid(assistant_id)
     with _LOCK, _CONN:
         _CONN.execute(
-            "INSERT INTO summaries(group_id,upto_id,text,created) VALUES (?,?,?,?)",
-            (group_id, upto_id, text, time.time()),
+            "INSERT INTO summaries(assistant_id,group_id,upto_id,text,created) VALUES (?,?,?,?,?)",
+            (aid, group_id, upto_id, text, time.time()),
         )
         _CONN.execute(
-            "DELETE FROM summaries WHERE group_id=? AND id NOT IN "
-            "(SELECT id FROM summaries WHERE group_id=? ORDER BY id DESC LIMIT 3)",
-            (group_id, group_id),
+            "DELETE FROM summaries WHERE assistant_id=? AND group_id=? AND id NOT IN "
+            "(SELECT id FROM summaries WHERE assistant_id=? AND group_id=? ORDER BY id DESC LIMIT 3)",
+            (aid, group_id, aid, group_id),
         )
 
 

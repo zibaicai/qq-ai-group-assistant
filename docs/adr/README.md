@@ -22,5 +22,6 @@
 | [0016](0016-scene-group-surface-extraction.md) | 群场景专属工具与注入块外置 | Accepted |
 | [0017](0017-memory-ownership-v1-facts.md) | 记忆所有权 v1（事实与事实关联归属助手） | Accepted |
 | [0018](0018-memory-ownership-v2-group-log.md) | 记忆所有权 v2（群聊日志归属助手） | Accepted |
+| [0019](0019-memory-ownership-v3-messages-summaries.md) | 记忆所有权 v3（对话消息与摘要归属助手） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。
