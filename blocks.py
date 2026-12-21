@@ -26,6 +26,10 @@ def _self(ctx: slots.TurnContext) -> str | None:
     return ctx.self_block or None
 
 
+def _recalled_history(ctx: slots.TurnContext) -> str | None:
+    return ctx.recalled_history or None
+
+
 def _group_profile(ctx: slots.TurnContext) -> str | None:
     if not ctx.group_profile:
         return None
@@ -221,6 +225,8 @@ def register_defaults() -> None:
                                render=_owner, scenes=("group",)))
     slots.register(slots.Block("group_facts", order=30, budget=0, required=False,
                                render=_group_facts, scenes=("group",)))
+    slots.register(slots.Block("recalled_history", order=32, budget=0, required=False,
+                               render=_recalled_history, scenes=("group", "c2c")))
     slots.register(slots.Block("user_facts", order=35, budget=0, required=False, render=_user_facts))
     if on("member_card"):
         slots.register(slots.Block("member_card", order=45, budget=0, required=False,

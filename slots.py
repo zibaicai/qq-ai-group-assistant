@@ -30,6 +30,7 @@ class TurnContext:
     now: float = 0.0
     extra: dict[str, Any] = field(default_factory=dict)
     self_block: str = ""
+    recalled_history: str = ""
     scene: str = "group"
 
     @property

@@ -1,0 +1,109 @@
+"""线索触发的群聊记忆激活 v1。
+
+只在当前消息出现回忆线索时检索；不调用模型做提取，也不写入长期记忆。
+群聊只检索当前群；主人私聊可跨群检索（调用方用 cross_scene 明确授权）。
+结果作为“候选原文片段”注入，必须带出处、不得当作确定结论。
+"""
+from __future__ import annotations
+
+import re
+import time
+from typing import Any
+
+import memory_recall
+
+_CUE_RE = re.compile(
+    r"上次|上回|之前|以前|先前|那次|当时|那天|还记得|记得吗|记得|说过|提过|"
+    r"聊过|讲过|历史记录|聊天记录|记录里|前几天|昨天|前天|上周|刚才|"
+    r"前面说|前面聊|翻一下|回查"
+)
+
+_STOP_PHRASES = sorted({
+    "上次", "上回", "之前", "以前", "先前", "那次", "当时", "那天", "还记得", "记得吗",
+    "记得", "说过", "提过", "聊过", "讲过", "历史记录", "聊天记录", "记录里", "前几天",
+    "昨天", "前天", "上周", "刚才", "前面说", "前面聊", "翻一下", "回查", "我们", "你们",
+    "他们", "她们", "大家", "群里", "那个", "这个", "那些", "这些", "什么", "怎么",
+    "为什么", "是不是", "有没有", "可以", "帮我", "查一下", "找一下", "看一下", "告诉",
+    "一下", "事情", "的事", "事", "都", "还",
+}, key=len, reverse=True)
+
+_PUNCT_RE = re.compile(r"[的了吗呢啊吧呀着，。！？、,.!?;:：;\"'“”‘’()（）\[\]【】<>《》\s]+")
+_RUN_RE = re.compile(r"[a-z0-9_]{2,}|[\u4e00-\u9fff]{2,}")
+
+
+def has_recall_cue(text: str) -> bool:
+    return bool(text and _CUE_RE.search(str(text)))
+
+
+def extract_terms(text: str, max_terms: int = 8) -> list[str]:
+    """从带回忆线索的句子里提取可检索候选词（纯规则，零额外模型调用）。"""
+    s = str(text or "").lower()
+    for phrase in _STOP_PHRASES:
+        s = s.replace(phrase, " ")
+    s = _PUNCT_RE.sub(" ", s)
+    terms: list[str] = []
+    seen: set[str] = set()
+    for run in _RUN_RE.findall(s):
+        candidates: list[str] = []
+        if run.isascii():
+            if len(run) >= 3:
+                candidates = [run]
+        elif len(run) == 2:
+            candidates = [run]
+        else:
+            if len(run) <= 4:
+                candidates.append(run)
+            candidates += [run[i:i + 2] for i in range(len(run) - 1)]
+        for term in candidates:
+            if term in seen or term in _STOP_PHRASES or len(term) < 2:
+                continue
+            seen.add(term)
+            terms.append(term)
+    terms.sort(key=len, reverse=True)
+    return terms[:max_terms]
+
+
+def _search(keyword: str, group_id: int | None, limit: int = 8) -> list[dict[str, Any]]:
+    try:
+        return memory_recall.search_group_history(
+            keyword=keyword, group_id=group_id, limit=limit
+        )
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
+                 now: float | None = None) -> str:
+    """返回要注入的候选记忆块；没有线索或没有匹配时返回空字符串。"""
+    if not has_recall_cue(text):
+        return ""
+    terms = extract_terms(text)
+    if not terms:
+        return ""
+    stamp = time.time() if now is None else float(now)
+    matched: dict[int, dict[str, Any]] = {}
+    for term in terms:
+        rows = _search(term, None if cross_scene else int(group_id))
+        for row in rows:
+            content = str(row.get("content") or "").strip()
+            created = float(row.get("created") or 0)
+            # main 会先把当前消息写入 group_log；别让它自己成为“回忆”。
+            if content == str(text).strip() and abs(stamp - created) < 60:
+                continue
+            rid = int(row.get("id") or 0)
+            item = matched.setdefault(rid, {"row": row, "terms": set()})
+            item["terms"].add(term)
+    if not matched:
+        return ""
+    ranked = sorted(
+        matched.values(),
+        key=lambda x: (sum(len(t) for t in x["terms"]), float(x["row"].get("created") or 0)),
+        reverse=True,
+    )[:4]
+    lines = memory_recall.render_group_history([x["row"] for x in ranked])
+    return (
+        "【自动回忆·群聊片段】\n"
+        "以下是根据当前消息线索从群聊历史里检索出的候选原文，可能只部分相关：\n"
+        + lines
+        + "\n需要更准确的内容可用历史检索工具回查；不要编造片段里没有的细节。"
+    )

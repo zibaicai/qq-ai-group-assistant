@@ -169,9 +169,6 @@ def _fire(group_key: str) -> None:
         if now - last < float(getattr(config, "HANDOFF_COOLDOWN_SEC", 180)):
             return
         _cooldown[group_key] = now
-        delay = float(getattr(config, "HANDOFF_DELAY_SEC", 7))
-    if now - pending.get("at", 0.0) < delay:
-        return
     text = getattr(config, "HANDOFF_TEXT", "小蓝鱼可能睡了，需要我替她回答么？")
     try:
         transport.current().send(group_key, text, reply_to=pending.get("msg_id"))

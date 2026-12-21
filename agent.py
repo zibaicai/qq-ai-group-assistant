@@ -10,6 +10,7 @@ from typing import Any
 import blocks  # noqa: F401  注册核心注入块（并加载功能模块）
 import config
 import llm
+import memory_activation
 import media
 import persona
 import self_profile
@@ -103,7 +104,7 @@ def _append_summary(group_id: int, dropped: list[dict[str, Any]]) -> None:
 
 def build_messages(group_id: int, user_id: int = 0, nick: str = "",
                    mode: str = persona.MODE_TASK, text: str = "",
-                   is_private: bool = False) -> list[dict[str, Any]]:
+                   is_private: bool = False, is_owner: bool = False) -> list[dict[str, Any]]:
     """组装上下文。注入块在 blocks.py 里注册，这里只负责取数据与装箱。"""
     group_facts, user_facts = store.facts_for(group_id, user_id, limit=8)
     if is_private:
@@ -135,6 +136,14 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
         print(f"[ctx] core unavailable: {type(exc).__name__}", flush=True)
         core_items = []
     self_block = self_profile.render_block()
+    recalled_history = ""
+    if text and (not is_private or is_owner):
+        try:
+            recalled_history = memory_activation.recall_block(
+                group_id, text, cross_scene=bool(is_private and is_owner)
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[recall] activation unavailable: {type(exc).__name__}", flush=True)
 
     ctx = slots.TurnContext(
         group_id=group_id,
@@ -150,6 +159,7 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
         core=core_items,
         now=time.time(),
         self_block=self_block,
+        recalled_history=recalled_history,
         scene=("c2c" if is_private else "group"),
     )
     system = slots.render_system(ctx, total_budget=config.INJECT_CHAR_BUDGET)
@@ -271,7 +281,13 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
     store.add_message(group_id, user_id, nick, "user", stored, pinned=True)
 
     mode = persona.classify(text, has_image=bool(images))
-    messages = build_messages(group_id, user_id, nick, mode, text, is_private=is_private)
+    if is_owner is None:
+        try:
+            is_owner = store.address_store.is_owner_uid(user_id)
+        except Exception:  # noqa: BLE001
+            is_owner = False
+    messages = build_messages(group_id, user_id, nick, mode, text,
+                              is_private=is_private, is_owner=bool(is_owner))
 
     # 有图片时，把最后一条用户消息改成多模态内容
     if images and messages and messages[-1]["role"] == "user":
@@ -288,11 +304,6 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
             parts[0]["text"] += "\n（用户发来的图片无法读取，请说明你看不到图片）"
         messages[-1] = {"role": "user", "content": parts}
     turn_id = f"{group_id}:{user_id}:{int(time.time() * 1000)}"
-    if is_owner is None:
-        try:
-            is_owner = store.address_store.is_owner_uid(user_id)
-        except Exception:  # noqa: BLE001
-            is_owner = False
     tctx = ToolContext(group_id=group_id, user_id=user_id, nick=nick,
                        turn_id=turn_id, raw_text=text, is_private=is_private,
                        is_owner=bool(is_owner))

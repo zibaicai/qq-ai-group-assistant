@@ -13,5 +13,6 @@
 | [0007](0007-self-core-v1.md) | 助手自我核心 v1 与 scene 声明 | Accepted |
 | [0008](0008-owner-confirmed-self-update.md) | 主人确认的自我更新入口与 owner 上下文 | Accepted |
 | [0009](0009-cross-scene-group-history-recall.md) | 跨场景群聊历史检索 v1（B3 读层） | Accepted |
+| [0010](0010-cue-triggered-memory-activation-v1.md) | 线索触发的群聊记忆激活 v1 | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。
