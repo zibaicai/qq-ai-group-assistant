@@ -198,6 +198,8 @@ def audit_registrations() -> list[str]:
 def register_block(key: str, *, order: int, render: Callable[..., str | None],
                    budget: int = 0, required: bool = False, feature: str = "") -> None:
     def guarded(ctx: Any) -> str | None:
+        if getattr(ctx, "is_private", False):
+            return None
         if feature and not _feature_on(feature, getattr(ctx, "group_id", None)):
             return None
         return render(ctx)

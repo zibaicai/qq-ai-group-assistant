@@ -131,6 +131,8 @@ Windows 的启动/守护脚本在 `scripts/`：`start.bat`、`stop.bat`、`resta
 | `OWNER_IDS` | 主人 QQ 号，逗号分隔（可写核心记忆） |`n| `OWNER_ADDRESS` | 主人的固定称呼（唯一，别人用不了） |`n| `OWNER_ALIASES` | 主人的别名，逗号分隔（用于身份识别） |
 | `TRIGGER_PREFIX` | 文本触发前缀，默认 `!ai` |
 | `REPLY_WITH_AT` | 是否 @ 提问者回复 |
+| `C2C_ENABLED` | 是否接受 QQ 官方私聊（默认开启；仍受白名单限制） |
+| `C2C_ALLOW_FROM` | 允许私聊的 user_openid，逗号分隔；主人已映射账号自动允许 |
 
 完整列表见 `.env.example`。
 
@@ -140,6 +142,19 @@ Windows 的启动/守护脚本在 `scripts/`：`start.bat`、`stop.bat`、`resta
 - 主人的固定称呼（`OWNER_ADDRESS`）具有唯一属性，不能被赋予别人
 - 禁用称谓（主人/爹爹/父亲/爸爸/老爷，以及 master/daddy/papa/マスター/パパ 等外语说法）在提示词、工具、输出三层同时约束`n- 输出过滤按整词边界匹配，代码块不处理，转述不拦
 - 转述不拦：`他让你叫爸爸` 这类只是复述，不会被误删`n- 用户对助手的别称：每人一个（可多人共用同一个词），按发送者 + 位置规则触发，只回应不扮演
+
+## 私聊（QQ 官方 C2C）
+
+QQ 官方通道的 `C2C_MESSAGE_CREATE` 现在按独立私聊场景处理，不需要 `@`：
+
+- 仅支持 QQ 官方通道；OneBot 的私聊事件暂未启用
+- 默认只允许主人（已映射账号）和 `C2C_ALLOW_FROM` 中的 user_openid；
+  未授权或 `C2C_ENABLED=0` 时只回复“私聊暂未开放。”
+- 使用独立的私聊会话与上下文，不注入群背景/群事实/群成员卡/群梗/里程碑/日记；
+  不写群聊日志，不进入群聊功能钩子
+- 工具按场景过滤：群专用工具（群情/成员/设置称呼、表情包管理、看图等）不在私聊提供
+- 详细设计与决策见 [docs/design/私聊-C2C-设计.md](./docs/design/私聊-C2C-设计.md)、
+  [ADR-0005](./docs/adr/0005-private-chat-c2c.md)
 
 ## 云端兜底（HANDOFF）
 
@@ -206,7 +221,7 @@ python run_tests.py images   # 只跑某个（对应 tests/selftest_images.py）
 python lint_imports.py       # 单独运行分层 / 功能模块架构检查
 ```
 
-28 个自检文件在 `tests/` 下，覆盖人格判定、插槽、记忆、检索、链接、称呼、认领、双通道解析、表情包、功能钩子、思考预算/截断重试、架构负例与导入方向。架构/规则文档见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
+29 个自检文件在 `tests/` 下，覆盖人格判定、插槽、记忆、检索、链接、称呼、认领、双通道解析、私聊 C2C、表情包、功能钩子、思考预算/截断重试、架构负例与导入方向。架构/规则文档见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 ### 思考模型的回复预算
 

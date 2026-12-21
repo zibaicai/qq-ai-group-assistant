@@ -17,6 +17,7 @@
 
 A14（feature_api 注册必须带 feature 名）是运行时契约，
 由 tests/selftest_architecture.py 调用 feature_api.audit_registrations() 检查。
+A15（QQ 官方 C2C 私聊场景隔离）由 tests/selftest_private_chat.py 检查。
 """
 from __future__ import annotations
 
@@ -222,7 +223,7 @@ def main() -> int:
             print(f"[lint] {p}")
         print(f"\n发现 {len(problems)} 处架构问题（规则说明见 ARCHITECTURE.md）")
         return 1
-    print("架构检查通过（规则 A1–A13；A14 由架构自检覆盖）")
+    print("架构检查通过（规则 A1–A13；运行时契约 A14–A15 由自检覆盖）")
     return 0
 
 

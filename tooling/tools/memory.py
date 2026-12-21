@@ -17,7 +17,7 @@ from tooling.spec import ToolContext, tool
         "把一条值得长期记住的事实写入记忆。scope=user（默认）记录与当前提问者个人相关的偏好/信息；"
         "scope=group 记录全群通用的约定或结论；scope=core 写入核心记忆（每次都生效的规矩，仅主人可用）。"
         "若这条会取代之前同一主题的说法，填 topic（窄槽位，如「主语言」「作息」「当前项目」）；"
-        "不确定会不会取代就别填。"
+        "不确定会不会取代就别填。私聊中只能记 user（当前用户）记忆。"
     ),
     parameters={
         "type": "object",
@@ -42,6 +42,8 @@ def remember(args: dict[str, Any], ctx: ToolContext) -> str:
     fact = str(args.get("fact", "")).strip()[:500]
     scope = str(args.get("scope", "user")).strip().lower()
     topic = str(args.get("topic", "")).strip()[:24]
+    if ctx.is_private and scope != "user":
+        return "私聊里只能记与当前用户相关的 user 记忆。"
 
     if scope == "core":
         if not config.is_owner(ctx.user_id):
@@ -67,7 +69,7 @@ def remember(args: dict[str, Any], ctx: ToolContext) -> str:
 @tool(
     name="search_history",
     description=(
-        "在本群历史消息里按关键词检索。当用户提到"
+        "在当前会话历史消息里按关键词检索。当用户提到"
         "\"上次说的\"\"之前提过\"\"之前那个\"，或需要核对群里早前讨论过的结论时使用。"
     ),
     parameters={
@@ -129,6 +131,8 @@ def search_history(args: dict[str, Any], ctx: ToolContext) -> str:
 )
 def recall_memory(args: dict[str, Any], ctx: ToolContext) -> str:
     who = str(args.get("who") or "").strip()
+    if ctx.is_private and who:
+        return "私聊里只能查你自己的记忆。"
     target = ctx.user_id
     label = "你"
     if who:
@@ -187,6 +191,7 @@ def recall_memory(args: dict[str, Any], ctx: ToolContext) -> str:
     },
     timeout=8,
     max_chars=300,
+    scope=("group",),
 )
 def set_address(args: dict[str, Any], ctx: ToolContext) -> str:
     address = str(args.get("address") or "").strip()
@@ -235,6 +240,7 @@ def set_address(args: dict[str, Any], ctx: ToolContext) -> str:
     },
     timeout=8,
     max_chars=300,
+    scope=("group",),
 )
 def set_bot_alias(args: dict[str, Any], ctx: ToolContext) -> str:
     alias = str(args.get("alias") or "").strip()

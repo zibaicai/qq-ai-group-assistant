@@ -26,6 +26,7 @@ from tooling.spec import ToolContext, tool
     },
     timeout=60,
     max_chars=500,
+    scope=("group",),
 )
 def view_image(args: dict[str, Any], ctx: ToolContext) -> str:
     try:

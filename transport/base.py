@@ -45,6 +45,11 @@ class Event:
     images: list[str] = field(default_factory=list)
     reply_to: str | None = None
     raw: dict[str, Any] = field(default_factory=dict)
+    chat_type: str = "group"     # group | c2c（私聊）
+
+    @property
+    def is_private(self) -> bool:
+        return self.chat_type == "c2c"
 
     def get_text(self) -> str:
         return self.text

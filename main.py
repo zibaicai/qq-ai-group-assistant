@@ -71,6 +71,13 @@ _timers: dict[int, threading.Timer] = {}
 _locks: dict[int, threading.Lock] = {}
 _cooldown: dict[tuple[int, int], float] = {}
 _alias_cooldown: dict[tuple[int, int], float] = {}
+_private_pending: dict[int, list[tuple[str, int, str, str, list[str], str | None]]] = {}
+_private_timers: dict[int, threading.Timer] = {}
+_seen_events: dict[str, float] = {}
+_seen_guard = threading.Lock()
+_SEEN_TTL_SEC = 300.0
+_SEEN_MAX = 2048
+PRIVATE_DENIED_REPLY = "私聊暂未开放。"
 _state_guard = threading.Lock()
 _handled = 0
 
@@ -101,6 +108,84 @@ def _strip_text_mention(text: str) -> tuple[str, bool]:
             if t.startswith(pat):
                 return t[len(pat):].lstrip(" :：，,"), True
     return text, False
+
+
+def _is_duplicate_event(ev: Any) -> bool:
+    """同一平台同一场景的 message id 去重（防重连/重投导致重复回复）。"""
+    msg_id = str(getattr(ev, "reply_to", "") or "")
+    if not msg_id:
+        raw = getattr(ev, "raw", {}) or {}
+        msg_id = str(raw.get("message_id") or "")
+    if not msg_id:
+        return False
+    key = f"{getattr(ev, 'platform', '')}:{getattr(ev, 'chat_type', '')}:{msg_id}"
+    now = time.time()
+    with _seen_guard:
+        for k, seen_at in list(_seen_events.items()):
+            if now - seen_at > _SEEN_TTL_SEC:
+                _seen_events.pop(k, None)
+        if key in _seen_events:
+            return True
+        _seen_events[key] = now
+        while len(_seen_events) > _SEEN_MAX:
+            _seen_events.pop(next(iter(_seen_events)), None)
+    return False
+
+
+def _private_allowed(ev: Any, uid: int) -> bool:
+    """私聊访问策略：主人/已映射主人，或 C2C_ALLOW_FROM 白名单 user_openid。"""
+    if not config.C2C_ENABLED:
+        return False
+    try:
+        if store.address_store.is_owner_uid(uid):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    candidates = {
+        str(getattr(ev, "external_id", "") or "").strip(),
+        str(getattr(ev, "user_id", "") or "").strip(),
+    }
+    candidates.discard("")
+    return bool(candidates & set(config.C2C_ALLOW_FROM or ()))
+
+
+def _send_private_denial(ev: Any) -> None:
+    try:
+        resp = transport.current().send(
+            ev.group_key, PRIVATE_DENIED_REPLY, reply_to=ev.reply_to
+        )
+        if resp.get("status") == "failed":
+            log(f"[c2c] 拒绝提示发送失败：{resp.get('error')}")
+    except Exception as exc:  # noqa: BLE001
+        log(f"[c2c] 拒绝提示异常：{type(exc).__name__}")
+
+
+def _handle_private_event(ev: Any) -> None:
+    try:
+        text, images = ev.text, list(ev.images or [])
+        if not text and not images:
+            return
+        uid = identity.uid_for(ev)
+        if not uid or not _private_allowed(ev, uid):
+            log(f"[c2c] 未授权私聊：{ev.nick or '某人'}（已拒绝，不调用模型）")
+            _send_private_denial(ev)
+            return
+        gid = int(ev.group_id)
+        if not gid:
+            return
+        log(f"[c2c] 收到私聊 user={ev.nick or '某人'}({uid}) len={len(text)} images={len(images)}")
+        with _state_guard:
+            _private_pending.setdefault(gid, []).append(
+                (ev.group_key, uid, ev.nick, text, images, ev.reply_to)
+            )
+            if gid in _private_timers:
+                _private_timers[gid].cancel()
+            timer = threading.Timer(config.MERGE_WINDOW_SEC, _flush_private, args=(gid,))
+            timer.daemon = True
+            _private_timers[gid] = timer
+            timer.start()
+    except Exception:  # noqa: BLE001
+        log("[c2c] 私聊入口异常：\n" + traceback.format_exc())
 
 
 def _flush(group_id: int) -> None:
@@ -201,10 +286,73 @@ def _flush(group_id: int) -> None:
         lock.release()
 
 
+def _flush_private(group_id: int) -> None:
+    with _state_guard:
+        batch = _private_pending.pop(group_id, [])
+        _private_timers.pop(group_id, None)
+    if not batch:
+        return
+    lock = _locks.setdefault(group_id, threading.Lock())
+    if not lock.acquire(blocking=False):
+        with _state_guard:
+            _private_pending.setdefault(group_id, []).extend(batch)
+            _private_timers[group_id] = threading.Timer(3.0, _flush_private, args=(group_id,))
+            _private_timers[group_id].daemon = True
+            _private_timers[group_id].start()
+        return
+    try:
+        group_key, uid, nick, text, images, reply_to = batch[-1]
+        if len(batch) > 1:
+            text = "\n".join(f"[{n}]: {t}" for _, _, n, t, _, _ in batch)
+            for _, _, _, _, imgs, _ in batch:
+                images = images + [u for u in imgs if u not in images]
+        images = images[:3]
+        log(f"[c2c] 处理 {len(batch)} 条，图片 {len(images)} 张")
+        result = agent.run_agent(
+            int(group_id), int(uid), nick, text, images, is_private=True
+        )
+        reply, banned = safety.sanitize_reply(result.text)
+        if banned:
+            log(f"[c2c] 回复含禁用称谓已清理: {banned}")
+        if not reply.strip():
+            log("[c2c] 回复为空，没有内容可发送")
+            return
+        if result.store_history:
+            try:
+                store.add_message(int(group_id), 0, "assistant", "assistant", reply)
+            except Exception:  # noqa: BLE001
+                pass
+        resp = transport.current().send(group_key, reply, at_user=None, reply_to=reply_to)
+        if resp.get("status") == "failed":
+            log(f"[c2c] 发送失败，2 秒后重试一次：{resp.get('error')}")
+            time.sleep(2)
+            resp = transport.current().send(
+                group_key, reply, at_user=None, reply_to=reply_to
+            )
+        if resp.get("status") == "failed":
+            log(f"[c2c] 发送失败（已重试）：{resp.get('error')}")
+            return
+        global _handled
+        _handled += 1
+        onebot.set_health(handled=_handled)
+        log(f"[c2c] 已回复 user={nick} len={len(reply)}")
+    except Exception:  # noqa: BLE001
+        log("[c2c] 处理异常：\n" + traceback.format_exc())
+    finally:
+        lock.release()
+
+
 def on_event(raw_event: dict[str, Any]) -> None:
     try:
         ev = transport.current().parse(raw_event)
         if ev is None:
+            return
+        if _is_duplicate_event(ev):
+            log(f"重复事件已忽略：platform={ev.platform} chat_type={ev.chat_type} "
+                f"id={ev.reply_to or ''}")
+            return
+        if ev.is_private:
+            _handle_private_event(ev)
             return
         feature_api.emit("after_parse", event=ev, raw_event=raw_event, group_id=ev.group_id)
         text, at_me, images = ev.text, ev.at_me, ev.images

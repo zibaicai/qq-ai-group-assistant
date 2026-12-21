@@ -1,6 +1,7 @@
 # 忽略敏感与本机文件
 .env
 .env.*
+!.env.example
 persona_local.py
 data/
 *.log

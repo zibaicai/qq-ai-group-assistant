@@ -260,7 +260,8 @@ class QQOfficialTransport:
         d = raw.get("d") or {}
         author = d.get("author") or {}
         content = str(d.get("content") or "")
-        at_me = t == "GROUP_AT_MESSAGE_CREATE"
+        at_me = t in ("GROUP_AT_MESSAGE_CREATE", "C2C_MESSAGE_CREATE")
+        chat_type = "c2c" if t == "C2C_MESSAGE_CREATE" else "group"
 
         # @ 识别：官方在 mentions 里用 is_you 标记"是否是@的当前bot"。
         # 之前用 bot=True 判断，会把其他机器人也当成自己（误触发）。
@@ -304,7 +305,10 @@ class QQOfficialTransport:
         if gid:
             self._group_by_id[gid] = group_openid
 
-        member = str(author.get("member_openid") or author.get("id") or "")
+        if t == "C2C_MESSAGE_CREATE":
+            member = str(author.get("user_openid") or author.get("id") or "")
+        else:
+            member = str(author.get("member_openid") or author.get("id") or "")
         nick = str(author.get("member_nickname") or author.get("username") or member or "某人")
         return Event(
             platform=self.name,
@@ -318,6 +322,7 @@ class QQOfficialTransport:
             images=images,
             reply_to=str(d.get("id") or "") or None,
             raw=raw,
+            chat_type=chat_type,
         )
 
     # ---------- 出站 ----------

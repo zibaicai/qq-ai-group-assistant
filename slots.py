@@ -29,6 +29,7 @@ class TurnContext:
     core: list[str] = field(default_factory=list)
     now: float = 0.0
     extra: dict[str, Any] = field(default_factory=dict)
+    is_private: bool = False
 
 
 @dataclass

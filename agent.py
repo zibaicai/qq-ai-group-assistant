@@ -101,24 +101,33 @@ def _append_summary(group_id: int, dropped: list[dict[str, Any]]) -> None:
 
 
 def build_messages(group_id: int, user_id: int = 0, nick: str = "",
-                   mode: str = persona.MODE_TASK, text: str = "") -> list[dict[str, Any]]:
+                   mode: str = persona.MODE_TASK, text: str = "",
+                   is_private: bool = False) -> list[dict[str, Any]]:
     """组装上下文。注入块在 blocks.py 里注册，这里只负责取数据与装箱。"""
     group_facts, user_facts = store.facts_for(group_id, user_id, limit=8)
-    try:
-        social_state = store.get_social(group_id, user_id)
-    except Exception as exc:  # noqa: BLE001
-        print(f"[ctx] social unavailable: {type(exc).__name__}", flush=True)
+    if is_private:
+        # 私聊是一等场景：只带用户级事实与私聊历史，不带群背景/群事实/
+        # 群关系/群梗/群成员卡/群级功能块（feature_api 注册的块会自动跳过）。
+        group_facts = []
         social_state = None
-    try:
-        member = store.get_member(group_id, user_id)
-    except Exception as exc:  # noqa: BLE001
-        print(f"[ctx] member unavailable: {type(exc).__name__}", flush=True)
         member = None
-    try:
-        lexicon_hits = store.lexicon_store.match(group_id, text) if text else []
-    except Exception as exc:  # noqa: BLE001
-        print(f"[ctx] lexicon unavailable: {type(exc).__name__}", flush=True)
         lexicon_hits = []
+    else:
+        try:
+            social_state = store.get_social(group_id, user_id)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[ctx] social unavailable: {type(exc).__name__}", flush=True)
+            social_state = None
+        try:
+            member = store.get_member(group_id, user_id)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[ctx] member unavailable: {type(exc).__name__}", flush=True)
+            member = None
+        try:
+            lexicon_hits = store.lexicon_store.match(group_id, text) if text else []
+        except Exception as exc:  # noqa: BLE001
+            print(f"[ctx] lexicon unavailable: {type(exc).__name__}", flush=True)
+            lexicon_hits = []
     try:
         core_items = store.core_list(group_id)
     except Exception as exc:  # noqa: BLE001
@@ -130,7 +139,7 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
         user_id=user_id,
         nick=nick,
         mode=mode,
-        group_profile=config.GROUP_PROFILE,
+        group_profile="" if is_private else config.GROUP_PROFILE,
         group_facts=group_facts,
         user_facts=user_facts,
         social=social_state,
@@ -138,8 +147,14 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
         lexicon=lexicon_hits,
         core=core_items,
         now=time.time(),
+        is_private=is_private,
     )
     system = slots.render_system(ctx, total_budget=config.INJECT_CHAR_BUDGET)
+    if is_private:
+        system += (
+            "\n\n【当前场景】这是私聊：对方直接跟你说话，不需要 @，没有群聊上下文；"
+            "不要提群里的规则或成员，也不要使用群专用功能。"
+        )
     messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
 
     upto_id, summary = store.get_summary(group_id)
@@ -245,14 +260,14 @@ def _retry_reply(messages: list[dict[str, Any]], *, mode: str, base_max_tokens: 
 
 
 def run_agent(group_id: int, user_id: int, nick: str, text: str,
-              images: list[str] | None = None) -> AgentReply:
+              images: list[str] | None = None, *, is_private: bool = False) -> AgentReply:
     """处理一条（或合并后的）消息，返回要发到群里的文本。"""
     images = images or []
     stored = text or (f"[图片×{len(images)}]" if images else "")
     store.add_message(group_id, user_id, nick, "user", stored, pinned=True)
 
     mode = persona.classify(text, has_image=bool(images))
-    messages = build_messages(group_id, user_id, nick, mode, text)
+    messages = build_messages(group_id, user_id, nick, mode, text, is_private=is_private)
 
     # 有图片时，把最后一条用户消息改成多模态内容
     if images and messages and messages[-1]["role"] == "user":
@@ -270,13 +285,13 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
         messages[-1] = {"role": "user", "content": parts}
     turn_id = f"{group_id}:{user_id}:{int(time.time() * 1000)}"
     tctx = ToolContext(group_id=group_id, user_id=user_id, nick=nick,
-                       turn_id=turn_id, raw_text=text, is_private=False)
+                       turn_id=turn_id, raw_text=text, is_private=is_private)
     for _ in range(config.MAX_TOOL_ROUNDS):
         params = persona.sampling(mode)
         payload = {
             "model": config.DEEPSEEK_MODEL,
             "messages": messages,
-            "tools": toolapp.registry.schemas(("group",)),
+            "tools": toolapp.registry.schemas(("private",) if is_private else ("group",)),
             "tool_choice": "auto",
             "temperature": params["temperature"],
             "max_tokens": params["max_tokens"],

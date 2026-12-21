@@ -23,12 +23,16 @@ def _canon(ctx: slots.TurnContext) -> str | None:
 
 
 def _group_profile(ctx: slots.TurnContext) -> str | None:
+    if ctx.is_private:
+        return None
     if not ctx.group_profile:
         return None
     return "【群背景】\n" + ctx.group_profile
 
 
 def _group_facts(ctx: slots.TurnContext) -> str | None:
+    if ctx.is_private:
+        return None
     if not ctx.group_facts:
         return None
     return "【群级长期事实】\n" + "\n".join(f"- {f}" for f in ctx.group_facts)
@@ -42,6 +46,8 @@ def _user_facts(ctx: slots.TurnContext) -> str | None:
 
 
 def _social(ctx: slots.TurnContext) -> str | None:
+    if ctx.is_private:
+        return None
     s = ctx.social
     if not s or int(s.get("turns") or 0) <= 0:
         return None
@@ -50,6 +56,8 @@ def _social(ctx: slots.TurnContext) -> str | None:
 
 def _member_card(ctx: slots.TurnContext) -> str | None:
     """提问者档案：默认称呼 + 互动次数。称呼按群里实际用法选，昵称本体兜底。"""
+    if ctx.is_private:
+        return None
     m = ctx.member
     if not m:
         return None
@@ -77,6 +85,8 @@ def _member_card(ctx: slots.TurnContext) -> str | None:
 
 def _lexicon(ctx: slots.TurnContext) -> str | None:
     """群内梗：只在当前消息命中时注入，最多 3 条。"""
+    if ctx.is_private:
+        return None
     if not ctx.lexicon:
         return None
     lines = []
@@ -93,6 +103,8 @@ def _lexicon(ctx: slots.TurnContext) -> str | None:
 
 def _group_meta(ctx: slots.TurnContext) -> str | None:
     """群情：群名/人数/群主，只读缓存，不触发网络。"""
+    if ctx.is_private:
+        return None
     try:
         import roster
         info = roster.cached_group(ctx.group_id)
@@ -110,6 +122,8 @@ def _group_meta(ctx: slots.TurnContext) -> str | None:
 
 def _owner(ctx: slots.TurnContext) -> str | None:
     """主人档案：身份与称呼映射，对所有人生效。"""
+    if ctx.is_private:
+        return None
     try:
         uids = store.address_store.owner_uids(ctx.group_id)
     except Exception:  # noqa: BLE001

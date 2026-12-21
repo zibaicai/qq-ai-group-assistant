@@ -49,6 +49,7 @@ def render_reflection(ctx: slots.TurnContext) -> str | None:
     },
     timeout=8,
     max_chars=400,
+    scope=("group",),
 )
 def record_correction(args: dict[str, Any], ctx: ToolContext) -> str:
     before = str(args.get("before") or "").strip()

@@ -43,6 +43,7 @@ _LIST_KEYS = ("scenes", "intents", "emotions", "tones", "avoids")
     },
     timeout=60,
     max_chars=800,
+    scope=("group",),
 )
 def sticker_admin(args: dict[str, Any], ctx: ToolContext) -> str:
     if not config.STICKERS_MASTER:

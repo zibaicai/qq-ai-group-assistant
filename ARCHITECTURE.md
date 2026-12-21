@@ -48,6 +48,7 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
 | A12 | 建表/改表/删表 DDL 只能写在 `store/db.py` | `lint_imports.py` |
 | A13 | `sqlite3.connect` 只能写在 `store/db.py`（`backup_cloud.py` 备份脚本例外） | `lint_imports.py` |
 | A14 | 通过 `feature_api` 注册的钩子/提供者/工具/块都必须带 `feature` 名 | `tests/selftest_architecture.py` 调用 `feature_api.audit_registrations()` |
+| A15 | QQ 官方 C2C 私聊按独立场景处理：直达、白名单、群级块/群功能不介入、群专用工具仅群聊可用 | `tests/selftest_private_chat.py` |
 
 - A1–A13 由 `lint_imports.py` 扫描；`run_tests.py` 在全部自检之后自动运行它。
 - A14 是运行时契约：未带 `feature` 的注册会在测试中失败。
@@ -98,6 +99,10 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   不是建议值。重构可以改实现，不能静默改行为。
 - 发送前必须经过 `safety.sanitize_reply`；所有者权限/主人别称只认账号等规则见设计文档。
 - 新增工具/能力必须走 `Capabilities` 声明，不靠 `hasattr` 试探平台差异。
+- 私聊（QQ 官方 C2C）是独立场景，见
+  [docs/design/私聊-C2C-设计.md](docs/design/私聊-C2C-设计.md) 与
+  [ADR-0005](docs/adr/0005-private-chat-c2c.md)：私聊直达但不带群级块、不写群日志、
+  不使用 feature 注入/回复处理；工具 scope 只取 `private`。OneBot 私聊暂未启用。
 
 ## 7. 如何修改规则
 

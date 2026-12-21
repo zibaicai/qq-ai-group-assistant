@@ -219,6 +219,15 @@ OWNER_ALIASES = [
 # 别称触发冷却（秒）
 ALIAS_COOLDOWN_SEC = int(env("ALIAS_COOLDOWN_SEC", "300") or 300)
 
+# ---- 私聊（QQ 官方通道 C2C）----
+# 私聊直接触发，但只允许主人/白名单；C2C_ALLOW_FROM 是 user_openid 逗号列表。
+# 已映射到主人 QQ 的内部 uid 也会自动允许（is_owner_uid）。
+C2C_ENABLED = env("C2C_ENABLED", "1").strip().lower() not in ("0", "false", "no")
+C2C_ALLOW_FROM: set[str] = {
+    x.strip() for x in env("C2C_ALLOW_FROM", "").replace("，", ",").split(",")
+    if x.strip()
+}
+
 
 def is_owner(user_id: int | str) -> bool:
     try:

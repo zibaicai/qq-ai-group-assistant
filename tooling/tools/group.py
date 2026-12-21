@@ -27,6 +27,7 @@ from tooling.spec import ToolContext, tool
     },
     timeout=20,
     max_chars=800,
+    scope=("group",),
 )
 def group_info(args: dict[str, Any], ctx: ToolContext) -> str:
     what = str(args.get("what") or "summary").strip().lower()
@@ -67,6 +68,7 @@ def group_info(args: dict[str, Any], ctx: ToolContext) -> str:
     },
     timeout=20,
     max_chars=800,
+    scope=("group",),
 )
 def member_info(args: dict[str, Any], ctx: ToolContext) -> str:
     who = str(args.get("who") or "").strip()
