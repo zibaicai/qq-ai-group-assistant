@@ -73,6 +73,8 @@ def main() -> None:
 
         print("== 3. 主人工具：脱敏校验、接入、管理 ==")
         owner = ToolContext(group_id=G_NEW, user_id=9, nick="主人", is_owner=True)
+        owner_private = ToolContext(group_id=G_NEW, user_id=9, nick="主人",
+                                    is_owner=True, is_private=True)
         nonowner = ToolContext(group_id=G_NEW, user_id=10, nick="群友")
         denied = toolapp.runner.invoke(
             "add_shared_memory", {"text": "群友尝试写入的跨群内容"}, nonowner
@@ -91,14 +93,14 @@ def main() -> None:
         row = next(r for r in store.shared_memory_store.list_shared(limit=20)
                    if "珠贝共享测试" in r["text"])
         assert row["source_group_id"] == G_NEW and row["allowed_all"] is True
-        listed = toolapp.runner.invoke("manage_shared_memory", {"action": "list"}, owner)
+        listed = toolapp.runner.invoke("manage_shared_memory", {"action": "list"}, owner_private)
         assert "珠贝共享测试" in listed.text and "来源群" in listed.text, listed
         assert "只有主人" in toolapp.runner.invoke(
-            "manage_shared_memory", {"action": "list"}, nonowner).text
+            "manage_shared_memory", {"action": "list"}, ToolContext(is_private=True, user_id=10)).text
         restricted = toolapp.runner.invoke(
             "manage_shared_memory",
             {"action": "set_groups", "memory_id": row["id"], "allowed_group_ids": [G_OTHER]},
-            owner,
+            owner_private,
         )
         assert "仅群" in restricted.text, restricted
         assert "珠贝共享测试" not in (
@@ -108,7 +110,7 @@ def main() -> None:
             memory_activation.recall_block(G_OTHER, "上次珠贝共享测试", user_id=9, now=now) or ""
         )
         retired = toolapp.runner.invoke(
-            "manage_shared_memory", {"action": "retire", "memory_id": row["id"]}, owner
+            "manage_shared_memory", {"action": "retire", "memory_id": row["id"]}, owner_private
         )
         assert "撤回" in retired.text
         assert not store.shared_memory_store.search_shared("珠贝共享测试", target_group_id=None)

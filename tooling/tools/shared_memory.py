@@ -124,7 +124,7 @@ def add_shared_memory(args: dict[str, Any], ctx: ToolContext) -> str:
     },
     timeout=5,
     max_chars=1200,
-    scope=("group", "private"),
+    scope=("private",),
 )
 def manage_shared_memory(args: dict[str, Any], ctx: ToolContext) -> str:
     if not _is_owner(ctx):

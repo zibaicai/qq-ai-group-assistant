@@ -23,7 +23,7 @@ ADR-0025 之后，助手价值记忆按 `assistant_id` 归属，但读取层面�
    - `add_shared_memory(text, tags?, allowed_group_ids?)`：只接收**脱敏后的概括**；
      拒绝明显链接、@、邮箱、群号/QQ、长数字/手机号；来源群自动取当前群；
    - `manage_shared_memory(action=list|retire|set_groups, memory_id?, allowed_group_ids?)`：
-     列出（来源群仅主人可见）、撤回、修改允许群。
+     仅主人私聊可用（避免来源群/管理列表在群里被念出）；列出、撤回、修改允许群。
    - 不做自动提升：只有主人明确要求时才写入；没有从日记/原文自动变成 shareable 的通道。
 3. 召回：
    - `memory_recall.search_shared` 只读 approved 的 shareable；群聊传入当前群按
