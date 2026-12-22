@@ -35,5 +35,6 @@
 | [0029](0029-stickers-p2-feedback-vector.md) | 表情包 P2（群内反馈学习与轻量本地向量检索） | Accepted |
 | [0030](0030-stickers-p2-group-candidates.md) | 表情包 P2（群图片自动候选与审核入包） | Accepted |
 | [0031](0031-secondary-llm-budget.md) | 二级 LLM 调用统一预算与重试 | Accepted |
+| [0032](0032-shareable-memory-visibility.md) | 可分享记忆层与场景可见性（跨群提炼记忆 v1） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

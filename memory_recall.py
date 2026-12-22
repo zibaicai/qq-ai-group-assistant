@@ -227,6 +227,27 @@ def search_knowledge(keyword: str = "", *, group_id: int | None = None,
     return hits
 
 
+def search_shared(keyword: str = "", *, start: float | None = None,
+                  end: float | None = None, target_group_id: int | None = None,
+                  source_group_id: int | None = None,
+                  limit: int = 10) -> list[dict[str, Any]]:
+    """检索助手自己的可分享记忆。群聊传 target_group_id 做可见性过滤；私聊不传=全部。"""
+    rows = store.shared_memory_store.search_shared(
+        keyword, start=start, end=end, target_group_id=target_group_id,
+        source_group_id=source_group_id, limit=limit,
+    )
+    return [{
+        "source": "shareable",
+        "id": int(r.get("id") or 0),
+        # 渲染层不展示来源群；这里固定 0，避免把 source_group_id 暴露给提示词。
+        "group_id": 0,
+        "when": float(r.get("created") or 0),
+        "text": str(r.get("text") or ""),
+        "speaker": "",
+        "tags": str(r.get("tags") or ""),
+    } for r in rows]
+
+
 def search_memories(*, keyword: str = "", group_id: int | None = None,
                     date: str | None = None, date_from: str | None = None,
                     date_to: str | None = None, days: int | None = None,
@@ -244,13 +265,19 @@ def search_memories(*, keyword: str = "", group_id: int | None = None,
     hits = chat_hits(chat_rows)
     hits += search_knowledge(kw, group_id=group_id, start=start, end=end,
                              user_id=user_id, limit=limit)
+    try:
+        hits += search_shared(
+            kw, start=start, end=end, source_group_id=group_id, limit=limit,
+        )
+    except Exception:  # noqa: BLE001
+        pass
     hits.sort(key=lambda h: (float(h.get("when") or 0), int(h.get("id") or 0)), reverse=True)
     return hits[:max(1, min(int(limit), 50))]
 
 
 def render_memory_hits(hits: list[dict[str, Any]]) -> str:
     labels = {"chat": "群聊原文", "diary": "日记", "milestone": "里程碑", "fact": "事实",
-              "lesson": "教训", "image": "图片记忆"}
+              "lesson": "教训", "image": "图片记忆", "shareable": "可分享记忆"}
     lines = []
     for hit in hits:
         source = str(hit.get("source") or "chat")
@@ -264,6 +291,9 @@ def render_memory_hits(hits: list[dict[str, Any]]) -> str:
         text = re.sub(r"\s+", " ", str(hit.get("text") or "")).strip()[:180]
         if source == "chat":
             lines.append(f"- [{label} · {when} · 群 {gid}] {hit.get('speaker') or '某人'}: {text}")
+        elif source == "shareable":
+            # 可分享记忆已经脱敏；不显示来源群、说话人或原话归属。
+            lines.append(f"- [{label} · {when}] {text}")
         else:
             lines.append(f"- [{label} · {when} · 群 {gid}] {text}")
     return "\n".join(lines)

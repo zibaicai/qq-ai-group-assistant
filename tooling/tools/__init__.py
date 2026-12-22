@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from tooling.spec import ToolSpec
 
-from . import files, memory, owner_history, self_memory, self_reflection, web
+from . import files, memory, owner_history, self_memory, self_reflection, shared_memory, web
 
 SPECS: list[ToolSpec] = [
     web.web_fetch,
@@ -15,6 +15,8 @@ SPECS: list[ToolSpec] = [
     self_memory.update_self,
     owner_history.search_group_history,
     owner_history.search_memories,
+    shared_memory.add_shared_memory,
+    shared_memory.manage_shared_memory,
     self_reflection.reflect_self,
     self_reflection.propose_self_update,
     self_reflection.approve_self_update,

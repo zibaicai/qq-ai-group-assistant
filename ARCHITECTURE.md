@@ -74,6 +74,9 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   `memory_recall.search_knowledge/render_memory_hits`（见 [ADR-0012](docs/adr/0012-multi-source-memory-recall-v2.md)）。
 - 召回 v3：教训/图片 caption 已进入自动和手动检索，支持常见中文相对日期范围；
   主人私聊新增统一工具 `search_memories`（见 [ADR-0026](docs/adr/0026-memory-recall-v3.md)）。
+- 可分享记忆 v1：`shared_memories` 只存主人确认的脱敏见闻/经验；群聊可跨场景召回，
+  `allowed_group_ids` 可限定允许群；原文/群级事实/个人事实仍按场景隔离，渲染不展示来源群
+  （见 [ADR-0032](docs/adr/0032-shareable-memory-visibility.md)）。
 - 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
   初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见
   [ADR-0031](docs/adr/0031-secondary-llm-budget.md)）；CI 工作流在 `.github/workflows/tests.yml`。

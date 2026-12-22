@@ -422,6 +422,23 @@ CREATE TABLE IF NOT EXISTS sticker_candidates (
 );
 CREATE INDEX IF NOT EXISTS idx_sticker_candidates_pending
     ON sticker_candidates(assistant_id, group_id, status, id);
+
+CREATE TABLE IF NOT EXISTS shared_memories (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id     TEXT    NOT NULL DEFAULT '',
+    text             TEXT    NOT NULL,
+    tags             TEXT    NOT NULL DEFAULT '',
+    source_group_id  INTEGER NOT NULL DEFAULT 0,
+    source_type      TEXT    NOT NULL DEFAULT 'manual',
+    source_id        INTEGER NOT NULL DEFAULT 0,
+    allowed_group_ids TEXT   NOT NULL DEFAULT '',
+    created_by       INTEGER NOT NULL DEFAULT 0,
+    created          REAL    NOT NULL,
+    updated          REAL    NOT NULL,
+    status           TEXT    NOT NULL DEFAULT 'approved'
+);
+CREATE INDEX IF NOT EXISTS idx_shared_memories_owner
+    ON shared_memories(assistant_id, status, updated);
 """
 
 with _CONN:

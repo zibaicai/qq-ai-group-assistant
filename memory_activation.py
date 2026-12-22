@@ -1,7 +1,8 @@
-"""线索触发的群聊记忆激活 v1。
+"""线索触发的记忆激活：当前场景记忆 + 助手自己的可分享记忆。
 
 只在当前消息出现回忆线索时检索；不调用模型做提取，也不写入长期记忆。
-群聊只检索当前群；主人私聊可跨群检索（调用方用 cross_scene 明确授权）。
+群聊只检索当前群原文/知识，另可检索已脱敏的跨场景 shareable 记忆；
+主人私聊可跨群检索原文（调用方用 cross_scene 明确授权）。
 结果作为“候选原文片段”注入，必须带出处、不得当作确定结论。
 """
 from __future__ import annotations
@@ -88,7 +89,7 @@ def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
         return ""
     matched: dict[tuple[str, int], dict[str, Any]] = {}
     weights = {"chat": 1.0, "diary": 1.2, "milestone": 1.3, "fact": 1.15,
-               "lesson": 1.25, "image": 1.05}
+               "lesson": 1.25, "image": 1.05, "shareable": 1.08}
     for term in (terms or [""]):
         scope_gid = None if cross_scene else int(group_id)
         rows = _search(term, scope_gid, start=rel_start, end=rel_end)
@@ -97,6 +98,14 @@ def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
             hits += memory_recall.search_knowledge(
                 term, group_id=scope_gid, start=rel_start, end=rel_end,
                 user_id=(0 if cross_scene else (user_id or 0)),
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            # 可分享记忆不受原群限制：群聊按该群的允许列表过滤；主人私聊全部可读。
+            hits += memory_recall.search_shared(
+                term, start=rel_start, end=rel_end,
+                target_group_id=(None if cross_scene else int(group_id)),
             )
         except Exception:  # noqa: BLE001
             pass
@@ -123,7 +132,9 @@ def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
     lines = memory_recall.render_memory_hits([x["hit"] for x in ranked])
     return (
         "【自动回忆·候选记忆】\n"
-        "以下是根据当前消息线索从群聊原文、日记、里程碑、事实、教训和图片描述中检索出的候选，可能只部分相关：\n"
+        "以下是根据当前消息线索从当前场景记忆和助手自己的可分享记忆中检索出的候选，"
+        "可能只部分相关：\n"
         + lines
-        + "\n需要更准确的内容可用历史检索工具回查；不要编造片段里没有的细节。"
+        + "\n可分享记忆已去掉来源场景，只能作为二手见闻/经验，不能声称亲历，"
+          "也不要补写来源群、来源人或原话；需要更准确的内容可用历史检索工具回查。"
     )
