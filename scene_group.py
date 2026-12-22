@@ -312,6 +312,9 @@ def handle_event(ev: Any, raw_event: dict[str, Any]) -> None:
             except Exception as exc:  # noqa: BLE001
                 _log(f"别称判断异常：{type(exc).__name__}")
 
+        if getattr(ev, "reply_to_bot", False):
+            at_me = True
+
         self_id = str(raw_event.get("self_id") or bot.get("uin") or "")
         address = addressing.classify(
             text, at_me=at_me, prefixed=prefixed,

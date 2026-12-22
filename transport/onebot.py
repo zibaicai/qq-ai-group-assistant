@@ -1,6 +1,7 @@
 """OneBot 11 传输层：把 OneBot 事件转成统一 Event。"""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import onebot
@@ -38,6 +39,7 @@ class OneBotTransport:
         text_parts: list[str] = []
         images: list[str] = []
         at_me = False
+        reply_id = ""
 
         if isinstance(segs, list):
             for seg in segs:
@@ -53,10 +55,28 @@ class OneBotTransport:
                     url = data.get("url") or data.get("file") or ""
                     if isinstance(url, str) and url.startswith(("http://", "https://")):
                         images.append(url)
+                elif kind == "reply":
+                    reply_id = str(data.get("id") or "")
         else:
-            text_parts.append(str(raw.get("raw_message") or ""))
-            if f"[CQ:at,qq={self_id}]" in str(raw.get("raw_message") or ""):
+            raw_message = str(raw.get("raw_message") or "")
+            text_parts.append(raw_message)
+            if f"[CQ:at,qq={self_id}]" in raw_message:
                 at_me = True
+            found_reply = re.search(r"\[CQ:reply,id=([^\]]+)\]", raw_message)
+            if found_reply:
+                reply_id = found_reply.group(1)
+
+        reply_to_bot = False
+        if reply_id and not at_me:
+            try:
+                mid: Any = int(reply_id) if str(reply_id).isdigit() else reply_id
+                called = onebot.api_call("get_msg", message_id=mid, _timeout=4)
+                data = called.get("data") or {}
+                sender = data.get("sender") or {}
+                uid = str(sender.get("user_id") or "")
+                reply_to_bot = bool(uid and self_id and uid == self_id)
+            except Exception:  # noqa: BLE001
+                reply_to_bot = False
 
         sender = raw.get("sender") or {}
         nick = str(sender.get("card") or sender.get("nickname") or raw.get("user_id") or "某人")
@@ -73,7 +93,8 @@ class OneBotTransport:
             text="".join(text_parts).strip(),
             at_me=at_me,
             images=images,
-            reply_to=None,
+            reply_to=reply_id or None,
+            reply_to_bot=reply_to_bot,
             raw=raw,
         )
 

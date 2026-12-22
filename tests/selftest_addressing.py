@@ -10,6 +10,7 @@ import feature_api
 import scene_group
 import store
 from transport.base import Event
+from transport.onebot import OneBotTransport
 
 GID = 889_701
 UID = 20701
@@ -90,6 +91,30 @@ def main() -> None:
     assert not addressing.has_other_at({"d": {"mentions": [{"is_you": True, "id": "bot"}]}}, "qqofficial", "bot")
     print("  names_for / 其他@ 识别 OK")
 
+    print("== 2b. 引用助手消息也算明确叫到 ==")
+    import transport.onebot as onebot_transport_module
+    old_call = onebot_transport_module.onebot.api_call
+    try:
+        raw_reply = {
+            "post_type": "message", "message_type": "group", "self_id": BOT_UIN,
+            "group_id": GID, "user_id": UID, "sender": {"nickname": "测试群友"},
+            "message": [{"type": "reply", "data": {"id": "555"}},
+                        {"type": "text", "data": {"text": "你怎么看"}}],
+        }
+        onebot_transport_module.onebot.api_call = lambda action, **kw: {
+            "status": "ok", "data": {"sender": {"user_id": int(BOT_UIN)}},
+        }
+        ev_reply = OneBotTransport().parse(raw_reply)
+        assert ev_reply and ev_reply.reply_to == "555" and ev_reply.reply_to_bot is True, ev_reply
+        onebot_transport_module.onebot.api_call = lambda action, **kw: {
+            "status": "ok", "data": {"sender": {"user_id": 12345}},
+        }
+        ev_other = OneBotTransport().parse(raw_reply)
+        assert ev_other and ev_other.reply_to_bot is False
+    finally:
+        onebot_transport_module.onebot.api_call = old_call
+    print("  OneBot reply -> get_msg 发送者检查 OK")
+
     old = {
         "USER_COOLDOWN_SEC": config.USER_COOLDOWN_SEC,
         "NAME_COOLDOWN_SEC": config.NAME_COOLDOWN_SEC,
@@ -157,6 +182,16 @@ def main() -> None:
         scene_group.handle_event(_ev("在吗", at_me=True, segs=at_raw["message"]), at_raw)
         assert len(scene_group.pending.get(GID, [])) == 1 and calls == [], (scene_group.pending.get(GID), calls)
         print("  explicit @ 走正常 pending OK")
+
+        print("== 6. 引用助手消息（reply_to_bot）同样走正常对话 ==")
+        _reset_trigger_state()
+        calls.clear()
+        reply_ev = _ev("你怎么看")
+        reply_ev.reply_to = "555"
+        reply_ev.reply_to_bot = True
+        scene_group.handle_event(reply_ev, _raw("你怎么看"))
+        assert len(scene_group.pending.get(GID, [])) == 1 and calls == [], (scene_group.pending.get(GID), calls)
+        print("  reply_to_bot 走正常 pending OK")
     finally:
         _clean()
         feature_api.emit = old_emit

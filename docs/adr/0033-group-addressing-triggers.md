@@ -25,7 +25,9 @@
    - `names_for()` 合并 `DIRECT_NAMES`、`BOT_NICKS`、运行时 bot 昵称/QQ；
    - `DIRECT_NAMES` 默认 `小蓝鱼,蓝鱼`，不包含泛化的“助手”。
 2. `scene_group.handle_event`：
-   - alias 识别之后、`on_message` 之后计算 addressing；
+   - alias 识别之后、`on_message` 之前计算 addressing；
+   - OneBot 的 reply 段通过 `get_msg` 核对被引用发送者是否本助手；是则 `reply_to_bot=True`，
+     等同明确叫到走正常对话（QQ 官方通道暂未填此字段）；
    - `named_direct` 走**正常对话分支**（进入 pending → `flush` → `agent.run_agent`），
      不再经过 `_maybe_proactive` 的 30 分钟随机主动冷却与 `[PASS]`；
    - 直呼有独立的 `NAME_COOLDOWN_SEC` 单用户短冷却（默认 60 秒），再叠加原有 15 秒
@@ -38,12 +40,12 @@
    - `DIRECT_NAMES`（默认 小蓝鱼,蓝鱼）；
    - `NAME_COOLDOWN_SEC`（默认 60）。
 4. 新增 `tests/selftest_addressing.py`，覆盖规则分类、其他 @ 识别、直呼绕过随机冷却、
-   直呼短冷却、灰区进主动候选、显式 @ 正常入队。
+   直呼短冷却、灰区进主动候选、显式 @、引用 Bot 消息正常入队。
 
 ## 不包含 / 限制
 
 - 仍用规则判定点名，不引入额外 LLM 地址判定；
-- 没有新增“引用回复到 Bot 的消息”识别（当前 OneBot Event 没有可靠的回指对象字段）；
 - 没有一个按群开关“直呼是否启用”的开关（可后续加）；
 - 灰区仍复用 `proactive.consider` 的 `named` 路径（如果名字在 `PROACTIVE_NAMES` 中）；
+- 引用 Bot 消息识别依赖 OneBot `get_msg`，QQ 官方 transport 尚未补 `reply_to_bot`；
 - 不改动私聊、记忆、工具权限或其他场景。

@@ -44,6 +44,7 @@ class Event:
     at_me: bool = False
     images: list[str] = field(default_factory=list)
     reply_to: str | None = None
+    reply_to_bot: bool = False   # 本轮引用了助手自己的一条消息（平台能确认时）
     raw: dict[str, Any] = field(default_factory=dict)
     chat_type: str = "group"     # group | c2c（私聊）
 
