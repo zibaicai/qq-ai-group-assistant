@@ -102,7 +102,9 @@ def main() -> None:
                 "docs/adr/0031-secondary-llm-budget.md",
                 "docs/design/模型预算与重试.md",
                 "docs/adr/0032-shareable-memory-visibility.md",
-                "docs/design/可分享记忆与场景可见性.md"):
+                "docs/design/可分享记忆与场景可见性.md",
+                "docs/adr/0033-group-addressing-triggers.md",
+                "docs/design/群聊唤醒分层.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

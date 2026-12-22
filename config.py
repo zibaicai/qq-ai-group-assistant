@@ -106,6 +106,10 @@ TRIGGER_PREFIX = env("TRIGGER_PREFIX", "!ai")     # 前缀触发（@ 始终触�
 REPLY_WITH_AT = env("REPLY_WITH_AT", "1") == "1"  # 回复时是否 @ 提问者
 MERGE_WINDOW_SEC = env_float("MERGE_WINDOW_SEC", 2.5)   # 多条消息合并窗口
 USER_COOLDOWN_SEC = env_float("USER_COOLDOWN_SEC", 15.0)  # 单用户冷却
+DIRECT_NAMES = tuple(
+    x.strip() for x in env("DIRECT_NAMES", "小蓝鱼,蓝鱼").split(",") if x.strip()
+)  # 没 @ 时正文里叫这些名字算直呼（会合并 BOT_NICKS/运行时昵称）
+NAME_COOLDOWN_SEC = env_float("NAME_COOLDOWN_SEC", 60.0)  # 直呼触发后的短冷却（独立于主动发言）
 MAX_TOOL_ROUNDS = env_int("MAX_TOOL_ROUNDS", 3)
 CONTEXT_CHAR_BUDGET = env_int("CONTEXT_CHAR_BUDGET", 12000)  # 窗口层字符预算
 WINDOW_KEEP = env_int("WINDOW_KEEP", 20)          # 窗口层最多保留条数

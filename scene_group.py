@@ -11,6 +11,7 @@ import traceback
 from collections import deque
 from typing import Any, Callable
 
+import addressing
 import agent
 import config
 import feature_api
@@ -27,6 +28,7 @@ timers: dict[int, threading.Timer] = {}
 locks: dict[int, threading.Lock] = {}
 cooldown: dict[tuple[int, int], float] = {}
 alias_cooldown: dict[tuple[int, int], float] = {}
+name_cooldown: dict[tuple[int, int], float] = {}
 state_guard = threading.Lock()
 bot: dict[str, str] = {"uin": "", "nick": ""}
 
@@ -310,6 +312,14 @@ def handle_event(ev: Any, raw_event: dict[str, Any]) -> None:
             except Exception as exc:  # noqa: BLE001
                 _log(f"别称判断异常：{type(exc).__name__}")
 
+        self_id = str(raw_event.get("self_id") or bot.get("uin") or "")
+        address = addressing.classify(
+            text, at_me=at_me, prefixed=prefixed,
+            names=addressing.names_for(bot.get("nick", ""), bot.get("uin", "")),
+            other_at=addressing.has_other_at(raw_event, ev.platform, self_id),
+        )
+        direct_name = address == addressing.NAMED_DIRECT
+
         feature_api.emit(
             "on_message",
             group_id=group_id, user_id=user_id, nick=nick, text=text,
@@ -319,7 +329,16 @@ def handle_event(ev: Any, raw_event: dict[str, Any]) -> None:
             lexicon_found=found, now=time.time(), event=ev,
         )
 
-        if not (at_me or prefixed):
+        if direct_name:
+            key = (group_id, user_id)
+            stamp = time.time()
+            if stamp - name_cooldown.get(key, 0.0) < config.NAME_COOLDOWN_SEC:
+                _log(f"直呼冷却中：group={group_id} user={user_id}")
+                return
+            name_cooldown[key] = stamp
+            _log(f"直呼触发：group={group_id} user={user_id}")
+
+        if not (at_me or prefixed or direct_name):
             _maybe_proactive(group_id, text, nick)
             return
         if not text and not images:

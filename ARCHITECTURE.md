@@ -77,6 +77,9 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
 - 可分享记忆 v1：`shared_memories` 只存主人确认的脱敏见闻/经验；群聊可跨场景召回，
   `allowed_group_ids` 可限定允许群；原文/群级事实/个人事实仍按场景隔离，渲染不展示来源群
   （见 [ADR-0032](docs/adr/0032-shareable-memory-visibility.md)）。
+- 群聊唤醒分层：`addressing.py` 区分 @/直呼/灰区/无名字；明确直呼走正常对话并有独立
+  60 秒短冷却，不再被随机主动 30 分钟冷却拦掉；灰区与随机仍由 `proactive` 的 PASS 把关，
+  @ 不改变对话 mode（见 [ADR-0033](docs/adr/0033-group-addressing-triggers.md)）。
 - 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
   初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见
   [ADR-0031](docs/adr/0031-secondary-llm-budget.md)）；CI 工作流在 `.github/workflows/tests.yml`。

@@ -28,7 +28,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent
 
 ROOT_ALLOWED = {
-    "agent", "alerts", "backup_cloud", "blocks", "caps", "config", "feature_api",
+    "addressing", "agent", "alerts", "backup_cloud", "blocks", "caps", "config", "feature_api",
     "feature_flags", "health", "identity", "lint_imports", "llm", "main", "media",
     "memory_activation", "memory_recall", "netx", "onebot", "persona", "persona_local", "proactive", "roster",
     "run_tests", "safety", "scene_c2c", "scene_group", "scene_group_blocks",
