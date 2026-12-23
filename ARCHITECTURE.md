@@ -80,6 +80,10 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
 - 群聊唤醒分层：`addressing.py` 区分 @/直呼/灰区/无名字；明确直呼走正常对话并有独立
   60 秒短冷却，不再被随机主动 30 分钟冷却拦掉；灰区与随机仍由 `proactive` 的 PASS 把关，
   @ 不改变对话 mode（见 [ADR-0033](docs/adr/0033-group-addressing-triggers.md)）。
+- 检索预算 v2：普通消息仍默认 2 次/轮；对比/多对象/评测等研究型消息自动提高到
+  `SEARCH_RESEARCH_MAX_PER_MESSAGE`（默认 8）；新增 `web_search_many` 批量查询（最多 5 条）
+  逐条计预算；超限文案改为“本轮检索次数已用完，让用户回复继续查”（见
+  [ADR-0034](docs/adr/0034-search-budget-v2.md)）。
 - 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
   初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见
   [ADR-0031](docs/adr/0031-secondary-llm-budget.md)）；CI 工作流在 `.github/workflows/tests.yml`。

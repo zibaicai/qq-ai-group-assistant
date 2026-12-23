@@ -30,7 +30,10 @@ MSG_NO_PROVIDER = (
     "当前没有联网检索能力。如果确实需要外部信息，"
     "请让提问者提供链接或原文，我可以直接读取并分析。"
 )
-MSG_MSG_BUDGET = "本条消息的检索次数已用完，请基于已有信息回答；信息不足就直说查不到。"
+MSG_MSG_BUDGET = (
+    "本轮对话的检索次数已用完（本轮上限 {budget} 次）。请基于已有信息回答；"
+    "信息不足就明确告诉用户还缺哪些点，并让他回复「继续查」再试。"
+)
 MSG_USER_QUOTA = (
     "这位用户的检索额度暂时用完了（很快恢复）。"
     "可以让他把链接或原文贴过来，我直接读；或者稍后再问。"
@@ -38,6 +41,28 @@ MSG_USER_QUOTA = (
 MSG_GROUP_QUOTA = "本群这个小时的检索额度用完了，请稍后再试，或让对方直接贴链接/原文。"
 MSG_GLOBAL_QUOTA = "今天的检索额度已经用完，明天恢复。眼下只能基于已有信息回答。"
 MSG_NEED_SITE = "没有可检索的关键词。"
+_RESEARCH_RE = re.compile(
+    r"对比|比较|区别|差异|差别|差距|优劣|优缺点|哪个好|哪款好|哪个更|排名|排行|榜单|"
+    r"测评|评测|横评|参数|规格|详细|全面|深入|分别|逐一|逐个|多款|几个(?:模型|产品|方案|版本)?|"
+    r"\bvs\.?\b|\bversus\b|\bcompare\b|\bcomparison\b|\bbenchmark\b",
+    re.IGNORECASE,
+)
+
+
+def is_research_like(raw_message: str) -> bool:
+    """明确的对比/多对象/详细核对请求用更高预算；只是给预算上限，不强制搜满。"""
+    return bool(_RESEARCH_RE.search(str(raw_message or "")))
+
+
+def budget_for_message(raw_message: str) -> int:
+    base = max(1, int(config.SEARCH_MAX_PER_MESSAGE))
+    if is_research_like(raw_message):
+        return max(base, int(config.SEARCH_RESEARCH_MAX_PER_MESSAGE))
+    return base
+
+
+def _budget_message(budget: int) -> str:
+    return MSG_MSG_BUDGET.format(budget=budget)
 
 # ---------- 查询脱敏 ----------
 
@@ -405,9 +430,10 @@ def research(
             )
 
     # ② 单条消息预算
+    budget = budget_for_message(raw_message)
     used = _bump_turn(turn_id)
-    if turn_id and used > config.SEARCH_MAX_PER_MESSAGE:
-        return MSG_MSG_BUDGET
+    if turn_id and used > budget:
+        return _budget_message(budget)
 
     # ③ 脱敏 + 限定站点
     q = redact(query)
@@ -479,6 +505,48 @@ def research(
             store.cache_put(key, q, freshness, name, text)
         store.log_search(group_id, user_id, q, name)
     return text
+
+
+def research_many(
+    queries: list[str],
+    freshness: str = "any",
+    site: str | None = None,
+    *,
+    group_id: int = 0,
+    user_id: int = 0,
+    turn_id: str = "",
+    raw_message: str = "",
+) -> str:
+    """一次提交多条查询；真实次数仍逐条计入本轮/用户/群/全局预算。"""
+    clean: list[str] = []
+    for q in queries or []:
+        q = str(q or "").strip()
+        if q and q not in clean:
+            clean.append(q)
+    if not clean:
+        return MSG_NEED_SITE
+    cap = max(1, min(int(config.SEARCH_MAX_MANY_QUERIES), 10))
+    if len(clean) > cap:
+        return f"一次最多提交 {cap} 个查询，请把问题拆成两批。"
+    budget = budget_for_message(raw_message)
+    used = int(_TURN_COUNTS.get(turn_id, 0)) if turn_id else 0
+    if turn_id and used >= budget:
+        return _budget_message(budget)
+    allowed = clean[:max(1, budget - used)] if turn_id else clean
+    parts: list[str] = []
+    for q in allowed:
+        out = research(
+            q, freshness, site=site, group_id=group_id, user_id=user_id,
+            turn_id=turn_id, raw_message=raw_message,
+        )
+        parts.append(f"### 查询：{q}\n{out}")
+    if len(allowed) < len(clean):
+        parts.append(
+            f"（本轮检索次数上限 {budget} 次已用完，还有 {len(clean) - len(allowed)} 个查询未执行；"
+            "可用已有信息回答，或让用户回复「继续查」。）"
+        )
+    return "\n\n".join(parts)
+
 
 def health() -> dict:
     """给 /health 用的只读快照（由 health.py 注册调用）。"""

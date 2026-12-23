@@ -8,6 +8,7 @@ from . import files, memory, owner_history, self_memory, self_reflection, shared
 SPECS: list[ToolSpec] = [
     web.web_fetch,
     web.web_search,
+    web.web_search_many,
     memory.search_history,
     memory.remember,
     memory.recall_memory,

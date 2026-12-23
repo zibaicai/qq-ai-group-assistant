@@ -306,3 +306,50 @@ def web_search(args: dict[str, Any], ctx: ToolContext) -> str:
         turn_id=ctx.turn_id,
         raw_message=ctx.raw_text,
     )
+
+
+@tool(
+    name="web_search_many",
+    description=(
+        "一次提交多条互不重复的联网检索词（最多 5 条），适合对比、多对象、需要分别核对的调研。"
+        "每条都会实际消耗检索预算，但比逐个调用 web_search 更清楚、更快；"
+        "普通单一事实仍用 web_search。查询词用关键词，不要重复同一个意思。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "queries": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 2,
+                "maxItems": 5,
+                "description": "互不重复的检索词，例如对象名、官方资料、横向对比三类",
+            },
+            "freshness": {
+                "type": "string",
+                "enum": ["any", "day", "week", "month", "year"],
+                "description": "时效范围，默认 any；问近期事件用 day/week",
+            },
+            "site": {"type": "string", "description": "可选：限定站点域名，如 gov.cn"},
+        },
+        "required": ["queries"],
+    },
+    timeout=90,
+    max_chars=12000,
+    requires=("search_key",),
+)
+def web_search_many(args: dict[str, Any], ctx: ToolContext) -> str:
+    raw = args.get("queries")
+    if not isinstance(raw, list):
+        return "queries 应该是检索词数组。"
+    queries = [str(q or "").strip() for q in raw if str(q or "").strip()]
+    if not queries:
+        return "至少给一个检索词。"
+    fr = str(args.get("freshness", "any")).strip().lower()
+    if fr not in search.FRESHNESS_VALUES:
+        fr = "any"
+    site = str(args.get("site") or "").strip() or None
+    return search.research_many(
+        queries, fr, site=site, group_id=ctx.group_id, user_id=ctx.user_id,
+        turn_id=ctx.turn_id, raw_message=ctx.raw_text,
+    )
