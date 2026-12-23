@@ -1,6 +1,6 @@
 # ADR-0035：主机服务 API v1（助手本体不依赖 QQ/DSH）
 
-- 状态：Accepted
+- 状态：Accepted（进程生命周期部分由 ADR-0036 修订）
 - 日期：2026-12-23
 - 相关：ADR-0006（主体 > 能力 > 场景）、ADR-0028/0029（表情包能力）
 
@@ -25,17 +25,17 @@
 2. 配置：`HOST_API_ENABLED=1`、`HOST_API_HOST=127.0.0.1`、`HOST_API_PORT=18081`、
    `HOST_API_TOKEN=`（可选的 `X-Host-Token` / `Authorization: Bearer`），
    `HOST_SCENE_ID` 为负数避免撞真实 QQ 群。
-3. `main.py` 启动时与 OneBot HTTP 服务并列启动主机 API。QQ/DSH 不在线时，只要本体
-   进程活着，本机状态/自我/记忆/表情/对话接口仍可用。
-4. `main` 仍是本体进程；QQ 群/私聊目前仍在同一进程内作为场景适配器运行。本阶段提供
-   边界与可调用入口，不假装已完成进程级拆分或把全部发送能力迁到 API。
+3. （已被 ADR-0036 修订）最初由 `main.py` 启动主机 API；现在主机 API 是独立的
+   `host_service.py` 常驻进程，不随 main 重启而退出。
+4. `main` 仍是 QQ 适配器所在进程；QQ 群/私聊目前仍在同一进程内运行。本阶段提供
+   边界与可调用入口，不假装已完成全部场景的 HTTP 委托或发送能力迁移。
 5. `tests/selftest_host_service.py` 覆盖鉴权、状态、自我、共享记忆、表情 provider、
    本机对话参数、缺 text 的保护；不联网。
 
 ## 不包含 / 限制
 
-- 主机服务暂时和主进程同生命周期（不是独立 Windows 服务/systemd daemon）；下一阶段
-  才考虑拆进程并让 QQ 适配器通过这个 API 委托核心。
+- （已由 ADR-0036 修订）主机服务现在是独立常驻进程（本地 start_host.bat/supervisor，
+  云端 systemd）；QQ 适配器通过 API 委托核心仍待下一阶段。
 - `/chat` 目前是纯文本本机对话；表情发送闸门/场景回执/媒体发送还未暴露到主机 API。
 - `/memories` 只读共享记忆，不是任意全库管理接口；`/stickers` 不返回本地路径。
 - 未设置 token 时仅绑定 loopback；如果改为非环回地址必须先设置 token。

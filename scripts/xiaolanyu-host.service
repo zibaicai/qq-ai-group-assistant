@@ -1,0 +1,23 @@
+[Unit]
+Description=Xiaolanyu host service (independent assistant host API)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=qqassistant
+Group=qqassistant
+WorkingDirectory=/opt/qq-assistant
+ExecStart=/usr/bin/python3 /opt/qq-assistant/host_service.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/qq-assistant/data /opt/qq-assistant/files
+Environment=PYTHONUNBUFFERED=1
+Environment=TZ=Asia/Shanghai
+
+[Install]
+WantedBy=multi-user.target

@@ -106,6 +106,7 @@ HOST_API_HOST = env("HOST_API_HOST", "127.0.0.1")
 HOST_API_PORT = env_int("HOST_API_PORT", 18081)
 HOST_API_TOKEN = env("HOST_API_TOKEN", "")
 HOST_SCENE_ID = env_int("HOST_SCENE_ID", -990000001)   # 本机对话的独立记忆场景（避免和真实 QQ 群撞号）
+HOST_PID_FILE = env("HOST_PID_FILE", str(DATA_DIR / "host_service.pid"))
 
 # ---- 行为 ----
 TRIGGER_PREFIX = env("TRIGGER_PREFIX", "!ai")     # 前缀触发（@ 始终触发）

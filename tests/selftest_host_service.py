@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
+import socket
+import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -12,6 +16,7 @@ from types import SimpleNamespace
 
 import config
 import host_service
+import store
 from features.stickers import library
 from store import shared_memory
 
@@ -50,6 +55,8 @@ def main() -> None:
     mid = None
     server = None
     tmp = tempfile.TemporaryDirectory(prefix="host-service-")
+    child = None
+    child_out = None
     got: dict = {}
 
     try:
@@ -126,7 +133,61 @@ def main() -> None:
         code, data = _request(port, "POST", "/host/v1/chat", body={}, **auth)
         assert code == 400 and data.get("error") == "text_required", (code, data)
         print("  token 可热关、缺少 text 返回 400 OK")
+
+        print("== 6. 独立常驻入口：host_service.py 自身可启动并写 PID/端口 ==")
+        assert store._CONN.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            child_port = int(sock.getsockname()[1])
+        pid_path = Path(tmp.name) / "host_service.pid"
+        env = os.environ.copy()
+        env.update({
+            "HOST_API_ENABLED": "1", "HOST_API_HOST": "127.0.0.1",
+            "HOST_API_PORT": str(child_port), "HOST_API_TOKEN": token,
+            "HOST_PID_FILE": str(pid_path),
+        })
+        root = Path(__file__).resolve().parents[1]
+        child = subprocess.Popen(
+            [sys.executable, "host_service.py"], cwd=str(root), env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        ready = None
+        for _ in range(60):
+            if child.poll() is not None:
+                break
+            try:
+                code, data = _request(child_port, "GET", "/host/v1/status", token=token)
+            except OSError:
+                code, data = 0, {}
+            if code == 200 and data.get("ok"):
+                ready = data
+                break
+            time.sleep(0.2)
+        assert ready is not None, f"host_service.py 未启动，exit={child.poll()}"
+        assert ready.get("pid") == child.pid, ready
+        assert pid_path.exists() and pid_path.read_text(encoding="utf-8").strip() == str(child.pid)
+        print("  独立进程可启动、状态/PID 文件正确 OK")
+        child.terminate()
+        try:
+            child.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait(timeout=5)
+        child_out = child.stdout
+        child = None
     finally:
+        if child is not None:
+            try:
+                child.kill()
+                child.wait(timeout=5)
+            except Exception:  # noqa: BLE001
+                pass
+            child_out = child.stdout
+        if child_out is not None:
+            try:
+                child_out.close()
+            except Exception:  # noqa: BLE001
+                pass
         host_service.agent.run_agent = old_run
         host_service.stop_server()
         if server is not None:

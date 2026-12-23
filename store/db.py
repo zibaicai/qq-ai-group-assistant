@@ -11,6 +11,13 @@ from config import ASSISTANT_ID, DATA_DIR
 _LOCK = threading.Lock()
 _CONN = sqlite3.connect(DATA_DIR / "agent.db", check_same_thread=False)
 _CONN.row_factory = sqlite3.Row
+# 主机服务与主进程可能同时访问同一个库：WAL + 等待锁，避免 database is locked。
+try:
+    _CONN.execute("PRAGMA busy_timeout = 10000")
+    _CONN.execute("PRAGMA journal_mode = WAL")
+    _CONN.execute("PRAGMA synchronous = NORMAL")
+except sqlite3.DatabaseError:
+    pass
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages (

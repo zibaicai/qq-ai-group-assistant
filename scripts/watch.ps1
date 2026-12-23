@@ -1,5 +1,5 @@
-﻿# QQ 助手常驻守护（单进程，内部循环，无窗口）。
-# 由 watch.vbs 在登录时隐藏启动；每 120 秒检查一次 7080 / 7001 / 18080。
+# QQ 助手常驻守护（单进程，内部循环，无窗口）。
+# 由 watch.vbs 在登录时隐藏启动；每 120 秒检查一次 7080 / 7001 / 18080 / 18081。
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -55,6 +55,7 @@ while ($true) {
         $p7080 = Test-Port 7080
         $p7001 = Test-Port 7001
         $p18080 = Test-Port 18080
+        $p18081 = Test-Port 18081
 
         $canRestart = $true
         if (Test-Path $stamp) {
@@ -81,6 +82,15 @@ while ($true) {
             Write-Log "业务端未监听 18080，拉起 qq-assistant"
             Start-Process -FilePath (Join-Path $root 'scripts\start.bat') -WindowStyle Hidden
             Write-Log "已发起业务端启动"
+        }
+        if (-not $p18081) {
+            $hostLoop = Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" |
+                Where-Object { $_.CommandLine -match 'start_host\.bat' }
+            if (-not $hostLoop) {
+                Write-Log "主机服务未监听 18081，拉起 start_host.bat"
+                Start-Process -FilePath (Join-Path $root 'scripts\start_host.bat') -WindowStyle Hidden
+                Write-Log "已发起主机服务启动"
+            }
         }
     } catch {
         Write-Log ("循环异常：" + $_.Exception.Message)

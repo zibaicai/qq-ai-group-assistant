@@ -5,8 +5,10 @@
 ## 服务位置
 
 - 默认地址：`http://127.0.0.1:18081`
-- 启动：`main.py` 启动时自动创建（`HOST_API_ENABLED=1`），与 18080 的 OneBot HTTP
-  并行；不要求 DSH 窗口或 QQ 在线。
+- 启动：**独立进程** `python host_service.py`（`HOST_API_ENABLED=1`），不再由 `main.py`
+  内嵌启动。本地用 `scripts/start_host.bat`、`start_all.bat`、`supervisor.ps1` / `watch.ps1`
+  拉起；云端由 `scripts/xiaolanyu-host.service`（systemd）常驻。不要求 DSH 窗口或 QQ 在线。
+- `main.py` 仍运行 QQ 适配器；主机服务退出或重启不会连带 QQ 进程。
 - 鉴权：默认只绑定 loopback。设置 `HOST_API_TOKEN` 后每个请求带
   `X-Host-Token: <token>`（或 `Authorization: Bearer <token>`）。
 - 对话场景：`HOST_SCENE_ID`（默认 `-990000001`），使用主人身份和私有场景，
@@ -36,10 +38,12 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:18081/host/v1/chat `
 
 - 这是**本机服务接口**，不是公网 API；不要把 `HOST_API_HOST` 改成 `0.0.0.0`
   而不设置 token。
+- 主机服务与 main 通过同一个 SQLite 协作：`store/db.py` 使用 WAL + busy_timeout
+  支持两个进程并发读写；PID 文件为 `data/host_service.pid`，可用 `HOST_PID_FILE` 覆盖。
 - `/memories` 只读共享记忆；`/stickers` 只读列表，不暴露文件路径，也不绕过发送闸门。
 - `/chat` 目前只做本机文本对话（走私有场景），表情发送/场景回执仍由 QQ 适配器的
   发送链路暂管。
-- 还没有拆成独立 daemon，也还没有让 QQ 适配器全部改走 HTTP；这是第一阶段边界。
+- 还没有让 QQ 适配器全部改走主机 HTTP；这是第二阶段边界。
 - 后续：QQ 适配器委托本机服务、场景注册/能力接口、DSH 薄适配器、媒体动作回执。
 
 ## 验证

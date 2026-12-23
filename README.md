@@ -119,8 +119,10 @@ python3 main.py
 
 打开 `http://127.0.0.1:18080/health` 查看状态。
 
-本机主机服务 API（不依赖 QQ/DSH）：`http://127.0.0.1:18081/host/v1/status`，可查看自我、
-共享记忆、表情库并发起本机对话；说明见 [主机服务 API v1](./docs/design/主机服务-API-v1.md)。
+本机主机服务 API（不依赖 QQ/DSH，独立进程 `python host_service.py`）：
+`http://127.0.0.1:18081/host/v1/status`，可查看自我、共享记忆、表情库并发起本机对话；
+本地用 `scripts/start_host.bat` / `start_all.bat` 启动，云端用 systemd 单元
+`scripts/xiaolanyu-host.service`；说明见 [主机服务 API v1](./docs/design/主机服务-API-v1.md)。
 
 Windows 的启动/守护脚本在 `scripts/`：`start.bat`、`stop.bat`、`restart.bat`、`status.bat`、`start_all.bat`；自启用 `scripts/start_all.vbs` / `scripts/watch.vbs`。
 

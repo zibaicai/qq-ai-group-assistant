@@ -86,8 +86,10 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   [ADR-0034](docs/adr/0034-search-budget-v2.md)）。
 - 主机服务 API v1：`host_service.py` 在 `127.0.0.1:18081` 暴露助手本体的本机 JSON
   接口（status/self/共享记忆只读/表情只读/本机对话），不依赖 QQ/DSH；表情读取通过
-  `feature_api` 的 `host_stickers` 提供者，核心不 import features。主进程启动时启动；
-  第一阶段仍是同进程服务，QQ 适配器尚未完全委托（见 [ADR-0035](docs/adr/0035-host-service-api-v1.md)）。
+  `feature_api` 的 `host_stickers` 提供者，核心不 import features。主机服务现为独立
+  常驻进程（本地 start_host.bat / 云端 systemd），main 不再内嵌；两进程共享 SQLite
+  使用 WAL + busy_timeout；QQ 适配器尚未完全委托（见
+  [ADR-0035](docs/adr/0035-host-service-api-v1.md)、[ADR-0036](docs/adr/0036-host-service-standalone.md)）。
 - 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
   初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见
   [ADR-0031](docs/adr/0031-secondary-llm-budget.md)）；CI 工作流在 `.github/workflows/tests.yml`。

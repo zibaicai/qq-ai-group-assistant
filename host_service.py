@@ -13,11 +13,16 @@ Endpoints:
 """
 from __future__ import annotations
 
+import atexit
 import hmac
 import json
+import os
+import signal
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -33,6 +38,7 @@ TEXT_MAX = 8_000
 _STARTED_AT = time.time()
 _server: "HostHTTPServer | None" = None
 _thread: threading.Thread | None = None
+PID_FILE = config.HOST_PID_FILE
 
 
 def _owner_id() -> int:
@@ -106,6 +112,7 @@ class HostHandler(BaseHTTPRequestHandler):
                     "assistant_id": config.ASSISTANT_ID,
                     "assistant_name": profile.get("name", ""),
                     "uptime_sec": int(time.time() - _STARTED_AT),
+                    "pid": os.getpid(),
                     "scene_id": config.HOST_SCENE_ID,
                     "capabilities": ["status", "self", "memories", "stickers", "chat"],
                 })
@@ -227,3 +234,47 @@ def server_address() -> tuple[str, int] | None:
     if _server is None:
         return None
     return _server.server_address[0], int(_server.server_address[1])
+
+
+def main() -> None:
+    """独立常驻入口：由 start_host.bat / systemd 运行，不依赖 main.py。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            pass
+    if not config.HOST_API_ENABLED:
+        print("主机服务已禁用（HOST_API_ENABLED!=1）", flush=True)
+        return
+    feature_api.ensure_loaded()
+    try:
+        server = start_server()
+    except OSError as exc:
+        print(f"[host] 启动失败：{exc}", flush=True)
+        raise
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with open(PID_FILE, "w", encoding="utf-8") as fh:
+        fh.write(str(os.getpid()))
+    atexit.register(lambda: Path(PID_FILE).unlink(missing_ok=True))
+
+    def _stop(_signum, _frame):
+        raise KeyboardInterrupt
+
+    try:
+        signal.signal(signal.SIGTERM, _stop)
+    except (ValueError, OSError):
+        pass
+    print(f"[{time.strftime('%H:%M:%S')}] 主机服务启动 pid={os.getpid()} "
+          f"http://{config.HOST_API_HOST}:{config.HOST_API_PORT}/host/v1/status",
+          flush=True)
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        print(f"[{time.strftime('%H:%M:%S')}] 主机服务退出", flush=True)
+    finally:
+        stop_server()
+
+
+if __name__ == "__main__":
+    main()

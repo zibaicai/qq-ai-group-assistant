@@ -1,4 +1,4 @@
-﻿# QQ 助手守护进程：检查 7080 / 7001 / 18080，异常时拉起对应组件。
+# QQ 助手守护进程：检查 7080 / 7001 / 18080，异常时拉起对应组件。
 # 由任务计划每 2 分钟调用一次；对协议端重启带 5 分钟冷却，避免重启风暴。
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -29,6 +29,7 @@ if ((Test-Path $log) -and ((Get-Item $log).Length -gt 5MB)) {
 $p7080 = Test-Port 7080
 $p7001 = Test-Port 7001
 $p18080 = Test-Port 18080
+$p18081 = Test-Port 18081
 
 # 开机保护：系统启动不足 6 分钟时跳过，避免与 autostart 任务同时拉起协议端造成双开
 $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
@@ -66,5 +67,18 @@ if (-not $p18080) {
     Start-Process -FilePath (Join-Path $root 'scripts\start.bat') -WindowStyle Minimized
     Write-Log "已发起业务端启动"
 } else {
-    Write-Log "健康检查通过 7080/7001/18080"
+    Write-Log "业务端 18080 正常"
+}
+
+# 主机服务独立进程异常 -> 拉起（如果 start_host.bat 循环已在，不重复拉）
+if (-not $p18081) {
+    $hostLoop = Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" |
+        Where-Object { $_.CommandLine -match 'start_host\.bat' }
+    if (-not $hostLoop) {
+        Write-Log "主机服务未监听 18081，拉起 start_host.bat"
+        Start-Process -FilePath (Join-Path $root 'scripts\start_host.bat') -WindowStyle Hidden
+        Write-Log "已发起主机服务启动"
+    }
+} else {
+    Write-Log "主机服务 18081 正常"
 }
