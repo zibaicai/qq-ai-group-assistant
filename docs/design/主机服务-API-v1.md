@@ -22,9 +22,11 @@
 | GET | `/host/v1/self` | 助手自我档案（`self_profile`） |
 | GET | `/host/v1/memories?q=&limit=` | 可分享记忆只读检索；不返回来源群 |
 | GET | `/host/v1/stickers?q=&limit=` | 表情库只读检索；经 `feature_api` 的 `host_stickers` 提供者 |
+| GET | `/host/v1/scenes` | 查看已注册场景适配器元数据 |
 | POST | `/host/v1/chat` | `{"text":"..."}`，调用同一个 `agent.run_agent` |
 | POST | `/host/v1/scene/reply` | 场景适配器委托核心 agent + 群聊回复后处理；返回 text/history_text/actions/reply_id/mode |
 | POST | `/host/v1/scene/ack` | 适配器回传已发送动作 id，触发主机 `on_sent` 回调 |
+| POST | `/host/v1/scene/register` | 登记适配器 adapter_id/name/platform/capabilities/scenes |
 
 示例：
 

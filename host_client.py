@@ -6,7 +6,6 @@ HOST_DELEGATE=1 时把核心回复 POST 给独立 host_service，本模块只负
 from __future__ import annotations
 
 import json
-import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -15,6 +14,10 @@ from typing import Any
 import agent
 import caps
 import config
+
+
+def adapter_id() -> str:
+    return f"qq-{str(getattr(config, 'TRANSPORT', 'onebot') or 'onebot')}"
 
 
 @dataclass
@@ -54,6 +57,8 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
             is_private=is_private, is_owner=is_owner,
         )
     payload = {
+        "adapter_id": adapter_id(),
+        "adapter_name": f"QQ/{str(getattr(config, 'TRANSPORT', 'onebot') or 'onebot')}",
         "scene": "c2c" if is_private else "group",
         "group_id": int(group_id), "user_id": int(user_id), "nick": str(nick or ""),
         "text": str(text or ""), "images": list(images or [])[:3],
@@ -85,6 +90,26 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
         return agent.AgentReply(
             "主机服务暂时不可用，这次没能生成回复。", "task", store_history=False
         )
+
+
+def register_scene(*, name: str = "", platform: str = "",
+                   capabilities: dict[str, Any] | None = None,
+                   scenes: list[str] | None = None, quiet: bool = False) -> bool:
+    """向主机登记当前 QQ 适配器的平台/能力/场景（主机重启后可由首次回复自动补）。"""
+    try:
+        data = _post_json("/host/v1/scene/register", {
+            "adapter_id": adapter_id(),
+            "name": str(name or adapter_id()),
+            "platform": str(platform if platform is not None else caps.platform()),
+            "capabilities": dict(capabilities if capabilities is not None
+                                 else caps.capabilities()),
+            "scenes": list(scenes if scenes is not None else ["group", "c2c"]),
+        }, 8.0)
+        return bool(data.get("ok"))
+    except Exception as exc:  # noqa: BLE001
+        if not quiet:
+            print(f"[host-client] 场景注册失败：{type(exc).__name__}: {exc}", flush=True)
+        return False
 
 
 def ack_scene(reply_id: str, sent_action_ids: list[str]) -> bool:

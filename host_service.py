@@ -8,9 +8,11 @@ Endpoints:
   GET  /host/v1/self
   GET  /host/v1/memories?q=&limit=
   GET  /host/v1/stickers?q=&limit=
+  GET  /host/v1/scenes
   POST /host/v1/chat   {"text": "..."}
   POST /host/v1/scene/reply  {"scene":"group|c2c", ...}
   POST /host/v1/scene/ack    {"reply_id": "...", "sent_action_ids": [...]}
+  POST /host/v1/scene/register {"adapter_id":"...", "name": "...", ...}
 可选 HOST_API_TOKEN 会要求 X-Host-Token 或 Authorization: Bearer。
 """
 from __future__ import annotations
@@ -46,6 +48,8 @@ _agent_lock = threading.Lock()
 _pending_lock = threading.Lock()
 _pending_replies: dict[str, tuple[float, dict[str, Any]]] = {}
 _ACTION_TTL = 300.0
+_scenes_lock = threading.Lock()
+_scenes: dict[str, dict[str, Any]] = {}
 PID_FILE = config.HOST_PID_FILE
 
 
@@ -55,6 +59,49 @@ def _owner_id() -> int:
     except Exception:  # noqa: BLE001
         owners = []
     return owners[0] if owners else 1
+
+
+def _touch_scene(adapter_id: str, *, name: str = "", platform: str = "",
+                 capabilities: dict[str, Any] | None = None,
+                 scenes: list[str] | None = None, count_call: bool = False,
+                 update_name: bool = False) -> None:
+    """登记适配器元数据或刷新其调用计数（进程内运行态，重启后由适配器重注册）。"""
+    aid = str(adapter_id or "").strip()[:64]
+    if not aid:
+        return
+    now = time.time()
+    with _scenes_lock:
+        item = _scenes.get(aid)
+        if item is None:
+            item = {
+                "adapter_id": aid, "name": str(name or aid)[:80], "platform": "",
+                "capabilities": {}, "scenes": [],
+                "registered": now, "last_seen": now, "calls": 0,
+            }
+            _scenes[aid] = item
+        elif name and update_name:
+            item["name"] = str(name)[:80]
+        if platform:
+            item["platform"] = str(platform)[:40]
+        if capabilities is not None:
+            item["capabilities"] = dict(capabilities)
+        for scene_name in scenes or []:
+            s = str(scene_name or "").strip()[:30]
+            if s and s not in item["scenes"]:
+                item["scenes"].append(s)
+        item["last_seen"] = now
+        if count_call:
+            item["calls"] = int(item.get("calls") or 0) + 1
+
+
+def _scene_list() -> list[dict[str, Any]]:
+    with _scenes_lock:
+        return sorted(
+            ({**item, "capabilities": dict(item.get("capabilities") or {}),
+              "scenes": list(item.get("scenes") or [])}
+             for item in _scenes.values()),
+            key=lambda x: str(x.get("adapter_id") or ""),
+        )
 
 
 def _run_agent(group_id: int, user_id: int, nick: str, text: str,
@@ -207,7 +254,7 @@ class HostHandler(BaseHTTPRequestHandler):
                     "uptime_sec": int(time.time() - _STARTED_AT),
                     "pid": os.getpid(),
                     "scene_id": config.HOST_SCENE_ID,
-                    "capabilities": ["status", "self", "memories", "stickers", "chat"],
+                    "capabilities": ["status", "self", "memories", "stickers", "scenes", "chat"],
                 })
             elif path == BASE + "self":
                 self._send(200, {
@@ -231,6 +278,8 @@ class HostHandler(BaseHTTPRequestHandler):
                 feature_api.ensure_loaded()
                 items = feature_api.collect("host_stickers", None, query=q, limit=limit)
                 self._send(200, {"ok": True, "items": [i for i in items if isinstance(i, dict)]})
+            elif path == BASE + "scenes":
+                self._send(200, {"ok": True, "items": _scene_list()})
             else:
                 self._send(404, {"ok": False, "error": "not_found"})
         except Exception as exc:  # noqa: BLE001
@@ -240,7 +289,8 @@ class HostHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/")
-        if path not in (BASE + "chat", BASE + "scene/reply", BASE + "scene/ack"):
+        if path not in (BASE + "chat", BASE + "scene/reply", BASE + "scene/ack",
+                        BASE + "scene/register"):
             self._send(404, {"ok": False, "error": "not_found"})
             return
         if self._deny_unauthorized():
@@ -268,6 +318,9 @@ class HostHandler(BaseHTTPRequestHandler):
             return
         if path == BASE + "scene/ack":
             self._handle_scene_ack(body)
+            return
+        if path == BASE + "scene/register":
+            self._handle_scene_register(body)
             return
         text = str(body.get("text") or "").strip()
         if not text:
@@ -322,6 +375,12 @@ class HostHandler(BaseHTTPRequestHandler):
         capabilities = body.get("capabilities")
         if not isinstance(capabilities, dict):
             capabilities = {}
+        _touch_scene(
+            str(body.get("adapter_id") or ""),
+            name=str(body.get("adapter_name") or ""),
+            platform=str(body.get("platform") or ""),
+            capabilities=capabilities, scenes=[scene], count_call=True,
+        )
         try:
             reply = _run_scene_reply(
                 scene, group_id, user_id, nick, text, images,
@@ -338,6 +397,24 @@ class HostHandler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             print(f"[host] scene/reply 失败：{type(exc).__name__}", flush=True)
             self._send(500, {"ok": False, "error": "scene_reply_failed"})
+
+    def _handle_scene_register(self, body: dict[str, Any]) -> None:
+        adapter_id = str(body.get("adapter_id") or "").strip()
+        if not adapter_id:
+            self._send(400, {"ok": False, "error": "adapter_id_required"})
+            return
+        capabilities = body.get("capabilities")
+        if not isinstance(capabilities, dict):
+            capabilities = {}
+        raw_scenes = body.get("scenes") or []
+        if not isinstance(raw_scenes, list):
+            raw_scenes = []
+        _touch_scene(
+            adapter_id, name=str(body.get("name") or adapter_id),
+            platform=str(body.get("platform") or ""), capabilities=capabilities,
+            scenes=[str(s) for s in raw_scenes[:16]], update_name=True,
+        )
+        self._send(200, {"ok": True, "adapter_id": str(adapter_id)[:64]})
 
     def _handle_scene_ack(self, body: dict[str, Any]) -> None:
         """适配器发送完成后回执哪些动作成功，主机执行对应的 on_sent 回调。"""

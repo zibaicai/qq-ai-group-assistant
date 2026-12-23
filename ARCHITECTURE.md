@@ -99,6 +99,10 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   返回结构化媒体动作；适配器发送成功后 POST `/scene/ack`，主机才调用 `on_sent`
   （表情发送记录）。本地/回退路径仍本地执行回复钩子。见
   [ADR-0038](docs/adr/0038-host-reply-actions-ack.md)。
+- 场景注册表：host_service 提供 `/host/v1/scene/register` 与 `/host/v1/scenes`；
+  QQ 适配器启动时登记名称/平台/能力/场景，`/scene/reply` 自动刷新 last_seen 和 calls，
+  未注册 adapter 首次回复自动补登记。注册表为 host 进程内存态（见
+  [ADR-0039](docs/adr/0039-scene-registry.md)）。
 - 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
   初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见
   [ADR-0031](docs/adr/0031-secondary-llm-budget.md)）；CI 工作流在 `.github/workflows/tests.yml`。

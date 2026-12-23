@@ -24,6 +24,7 @@ import alerts
 import config
 import feature_api
 import health
+import host_client
 import identity
 import onebot
 import proactive
@@ -73,6 +74,7 @@ _seen_guard = threading.Lock()
 _SEEN_TTL_SEC = 300.0
 _SEEN_MAX = 2048
 _handled = 0
+_scene_registered = False
 
 # 群聊场景适配器的兼容别名：入口和状态仍可从 main 访问（测试/旧调用），实现已外移。
 _pending = scene_group.pending
@@ -188,6 +190,26 @@ def _maybe_daily_decay() -> None:
     feature_api.emit("daily")
 
 
+def _try_register_host_scene(*, quiet: bool = True) -> bool:
+    global _scene_registered
+    active = transport.active_name()
+    try:
+        ok = host_client.register_scene(
+            name=f"QQ/{active}", platform=active,
+            capabilities=vars(transport.current().capabilities),
+            scenes=["group", "c2c"], quiet=quiet,
+        )
+    except Exception as exc:  # noqa: BLE001
+        if not quiet:
+            log(f"主机场景注册异常：{type(exc).__name__}: {exc}")
+        return False
+    if ok:
+        if not _scene_registered:
+            log(f"主机场景已注册：{host_client.adapter_id()}（{active}）")
+        _scene_registered = True
+    return ok
+
+
 def _health_loop() -> None:
     """每 30 秒探测一次 OneBot 是否在线；连续 2 次失败判离线，超过阈值发告警。
 
@@ -220,6 +242,8 @@ def _health_loop() -> None:
                                   account=probe.get("account"),
                                   nickname=probe.get("nickname"))
                 onebot.set_health(transport=probe)
+                if config.HOST_DELEGATE and not _scene_registered:
+                    _try_register_host_scene(quiet=True)
             else:
                 fails += 1
                 if fails >= 2:
@@ -275,6 +299,12 @@ def main() -> None:
             log(f"已启动 {active} 连接线程")
         except Exception as exc:  # noqa: BLE001
             log(f"{active} 启动失败：{type(exc).__name__}: {exc}")
+
+    try:
+        if not _try_register_host_scene(quiet=False) and config.HOST_DELEGATE:
+            log("主机场景暂未注册（首次回复时会自动补登记）")
+    except Exception as exc:  # noqa: BLE001
+        log(f"主机场景注册异常：{type(exc).__name__}: {exc}")
 
     threading.Thread(target=_health_loop, daemon=True).start()
     try:
