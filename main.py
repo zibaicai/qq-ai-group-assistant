@@ -218,6 +218,7 @@ def _health_loop() -> None:
     fails = 0
     down_since: float | None = None
     alerted = False
+    last_scene_reg = 0.0
     while True:
         try:
             _maybe_daily_decay()
@@ -242,8 +243,10 @@ def _health_loop() -> None:
                                   account=probe.get("account"),
                                   nickname=probe.get("nickname"))
                 onebot.set_health(transport=probe)
-                if config.HOST_DELEGATE and not _scene_registered:
-                    _try_register_host_scene(quiet=True)
+                if config.HOST_DELEGATE and (
+                        not _scene_registered or now - last_scene_reg >= 60):
+                    if _try_register_host_scene(quiet=True):
+                        last_scene_reg = now
             else:
                 fails += 1
                 if fails >= 2:

@@ -103,6 +103,9 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   QQ 适配器启动时登记名称/平台/能力/场景，`/scene/reply` 自动刷新 last_seen 和 calls，
   未注册 adapter 首次回复自动补登记。注册表为 host 进程内存态（见
   [ADR-0039](docs/adr/0039-scene-registry.md)）。
+- 本机终端场景：`host_cli.py` 注册 `host-cli`（platform=host-cli，scenes=["local"]），
+  通过 `/host/v1/chat` 与主机文本对话；是首个不依赖 QQ/DSH 的场景适配器（见
+  [ADR-0040](docs/adr/0040-local-terminal-adapter.md)）。
 - 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
   初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见
   [ADR-0031](docs/adr/0031-secondary-llm-budget.md)）；CI 工作流在 `.github/workflows/tests.yml`。

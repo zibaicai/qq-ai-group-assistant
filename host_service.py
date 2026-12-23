@@ -330,6 +330,15 @@ class HostHandler(BaseHTTPRequestHandler):
             self._send(413, {"ok": False, "error": "text_too_long"})
             return
         nick = str(body.get("nick") or "本机").strip()[:40] or "本机"
+        chat_caps = body.get("capabilities")
+        if not isinstance(chat_caps, dict):
+            chat_caps = {}
+        _touch_scene(
+            str(body.get("adapter_id") or ""),
+            name=str(body.get("adapter_name") or ""),
+            platform=str(body.get("platform") or "host")[:40],
+            capabilities=chat_caps, scenes=["local"], count_call=True,
+        )
         try:
             # 本机 API 是主人自己的本地入口；场景固定为本机独立 scene_id。
             reply = _run_agent(

@@ -25,6 +25,8 @@
      在校验后 `_touch_scene(... scenes=[scene], count_call=True)`，刷新 last_seen 并累加 calls；
    - 未注册 adapter_id 首次回复会自动创建记录（name 优先 adapter_name），所以主机重启后
      即使启动注册丢失也能在首次回复补齐；
+   - main 的健康循环每 60 秒重新登记一次（`HOST_DELEGATE=1` 时），主机重启后最多约
+     60 秒恢复 `/scenes` 中的 QQ 场景记录；
    - 已注册的友好名称不会被普通回复覆盖（`update_name` 仅注册端点使用）。
 4. QQ 适配器：
    - `host_client.adapter_id()` = `qq-{config.TRANSPORT}`（如 qq-onebot/qq-qqofficial）；
@@ -37,8 +39,9 @@
 
 ## 不包含 / 限制
 
-- 注册表是 host 进程内存态，不持久化；host 重启清空，适配器下次 `/scene/reply` 自动补登记。
-- 没有心跳/离线判定：保留 registered/last_seen 供外部观察，不自动启动/重启适配器。
+- 注册表是 host 进程内存态，不持久化；host 重启清空，适配器启动/健康循环重登记或
+  下次 `/scene/reply` 自动补登记。
+- 没有离线判定/自动下线：保留 registered/last_seen 供外部观察，不自动启动/重启适配器。
 - 注册元数据目前用于可观测性和能力描述，不用于权限授予或请求校验；`/scene/reply`
   仍按请求自带的 platform/capabilities 运行并临时设置 caps。
 - 未实现新适配器（DSH 等）；本次只是铺路。
