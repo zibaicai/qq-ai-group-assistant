@@ -106,6 +106,10 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
 - 本机终端场景：`host_cli.py` 注册 `host-cli`（platform=host-cli，scenes=["local"]），
   通过 `/host/v1/chat` 与主机文本对话；是首个不依赖 QQ/DSH 的场景适配器（见
   [ADR-0040](docs/adr/0040-local-terminal-adapter.md)）。
+- dsh-meme 素材与检索借鉴：`scripts/import_dsh_meme.py` 将内置大肥鱼 24 张 +
+  猫鲸 CC0 64 张转为 manifest；保留许可/来源/caption/keywords/use_when/情绪桶；
+  包级模板词去噪、简短标签优先、口语同义词桥接进入现有检索。见
+  [ADR-0041](docs/adr/0041-dsh-meme-sticker-import.md)。
 - 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
   初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见
   [ADR-0031](docs/adr/0031-secondary-llm-budget.md)）；CI 工作流在 `.github/workflows/tests.yml`。

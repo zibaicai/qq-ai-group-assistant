@@ -40,6 +40,14 @@ DEFAULT_ALIASES: dict[str, list[str]] = {
     "吐槽": ["说不出话", "嫌弃"],
     "疑惑": ["问号", "不懂"],
     "震惊": ["惊了", "卧槽"],
+    # 参考 dsh-meme 的情绪同义词/口语桥接（六情绪桶 + 常用细 tag）
+    "生气": ["愤怒", "暴躁", "发火", "炸毛", "气死", "哼", "气鼓鼓"],
+    "难过": ["伤心", "哭", "委屈", "崩溃", "求饶", "叹气", "哭哭"],
+    "害羞": ["脸红", "不好意思", "腼腆", "羞涩", "社恐", "捂脸", "撒娇"],
+    "日常": ["困", "睡觉", "早安", "早上好", "晚安", "上班", "下班", "摸鱼",
+             "摆烂", "躺平", "加班", "打工", "吃饭", "干饭", "喝水", "饿"],
+    "惊讶": ["吃惊", "吓了一跳", "吓一跳", "震惊", "瞪眼"],
+    "喜欢": ["心动", "比心", "爱了", "花痴", "可爱", "卖萌"],
 }
 
 _lock = threading.RLock()
@@ -227,13 +235,17 @@ def available() -> list[dict[str, Any]]:
 
 def prompt_tags(limit: int = 24) -> list[str]:
     tags: list[str] = []
-    for e in available():
-        for t in ([e["category"]] + e["scenes"] + e["intents"] + e["emotions"] + e["tones"]):
-            t = str(t or "").strip()
-            if t and t not in tags:
-                tags.append(t)
-            if len(tags) >= limit:
-                return tags
+    entries = available()
+    # 先给简短、可命中的情绪/细分标签留位置，再补场景/意图，避免大量 use_when 文本挤满提示。
+    for field in ("category", "emotions", "tones", "scenes", "intents"):
+        for e in entries:
+            vals = [e.get("category")] if field == "category" else (e.get(field) or [])
+            for t in vals:
+                t = str(t or "").strip()
+                if t and t not in tags:
+                    tags.append(t)
+                if len(tags) >= limit:
+                    return tags
     return tags
 
 
@@ -261,7 +273,8 @@ def search(query: str = "", limit: int = 8) -> list[dict[str, Any]]:
     scored = []
     for e in entries:
         hay = _norm(" ".join(
-            [str(e.get("description") or ""), str(e.get("ocr") or "")]
+            [str(e.get("description") or ""), str(e.get("ocr") or ""),
+             str(e.get("keywords") or ""), str(e.get("use_when") or "")]
             + [str(e.get("category") or "")]
             + [str(t) for t in (e.get("scenes", []) + e.get("intents", [])
                                 + e.get("emotions", []) + e.get("tones", []))]

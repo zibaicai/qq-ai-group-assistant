@@ -44,5 +44,6 @@
 | [0038](0038-host-reply-actions-ack.md) | 主机聚合回复后处理、媒体动作与 ACK（第四阶段） | Accepted |
 | [0039](0039-scene-registry.md) | 场景注册表与适配器元数据（第五阶段） | Accepted |
 | [0040](0040-local-terminal-adapter.md) | 本机终端场景适配器 host-cli（第六阶段） | Accepted |
+| [0041](0041-dsh-meme-sticker-import.md) | 导入 dsh-meme 图库并借鉴其元数据/检索设计 | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。
