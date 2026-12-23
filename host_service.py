@@ -10,6 +10,7 @@ Endpoints:
   GET  /host/v1/stickers?q=&limit=
   POST /host/v1/chat   {"text": "..."}
   POST /host/v1/scene/reply  {"scene":"group|c2c", ...}
+  POST /host/v1/scene/ack    {"reply_id": "...", "sent_action_ids": [...]}
 可选 HOST_API_TOKEN 会要求 X-Host-Token 或 Authorization: Bearer。
 """
 from __future__ import annotations
@@ -22,6 +23,7 @@ import signal
 import sys
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -41,6 +43,9 @@ _STARTED_AT = time.time()
 _server: "HostHTTPServer | None" = None
 _thread: threading.Thread | None = None
 _agent_lock = threading.Lock()
+_pending_lock = threading.Lock()
+_pending_replies: dict[str, tuple[float, dict[str, Any]]] = {}
+_ACTION_TTL = 300.0
 PID_FILE = config.HOST_PID_FILE
 
 
@@ -66,6 +71,73 @@ def _run_agent(group_id: int, user_id: int, nick: str, text: str,
                 group_id, user_id, nick, text, images,
                 is_private=is_private, is_owner=is_owner,
             )
+        finally:
+            caps.set_platform(old_platform, old_caps)
+
+
+def _register_actions(actions: list[Any]) -> tuple[str, list[dict[str, Any]]]:
+    """把 ReplyAction 的 on_sent 回调留在主机内存，返回可 JSON 的动作 token。"""
+    payload: list[dict[str, Any]] = []
+    pending: dict[str, Any] = {}
+    for action in actions or []:
+        action_id = uuid.uuid4().hex[:16]
+        pending[action_id] = action
+        payload.append({
+            "id": action_id,
+            "kind": str(getattr(action, "kind", "") or ""),
+            "path": str(getattr(action, "path", "") or ""),
+            "log_text": str(getattr(action, "log_text", "") or ""),
+            "log_kind": str(getattr(action, "log_kind", "") or "text"),
+            "meta": dict(getattr(action, "meta", {}) or {}),
+        })
+    if not payload:
+        return "", []
+    reply_id = uuid.uuid4().hex
+    now = time.time()
+    with _pending_lock:
+        for key in [k for k, (created, _a) in _pending_replies.items()
+                    if now - created > _ACTION_TTL]:
+            _pending_replies.pop(key, None)
+        _pending_replies[reply_id] = (now, pending)
+    return reply_id, payload
+
+
+def _run_scene_reply(scene: str, group_id: int, user_id: int, nick: str,
+                     text: str, images: list[str], *, is_private: bool,
+                     is_owner: bool | None, platform: str,
+                     capabilities: dict[str, Any], group_key: str,
+                     reply_to: str | None) -> dict[str, Any]:
+    """串行执行场景 agent + 群聊回复后处理，并保留待回执的 action 回调。"""
+    with _agent_lock:
+        old_platform = caps.platform()
+        old_caps = caps.capabilities()
+        try:
+            caps.set_platform(str(platform or "host"), dict(capabilities or {}))
+            result = agent.run_agent(
+                group_id, user_id, nick, text, images,
+                is_private=is_private, is_owner=is_owner,
+            )
+            if scene == "group":
+                feature_api.ensure_loaded()
+                ctx = feature_api.ReplyContext(
+                    group_id=group_id, group_key=group_key, user_id=user_id,
+                    nick=nick, mode=result.mode, text=text, reply_to=reply_to,
+                )
+                outcome = feature_api.process_reply(ctx, result.text)
+                reply_id, actions = _register_actions(outcome.actions)
+                return {
+                    "text": str(outcome.text or ""),
+                    "history_text": str(outcome.history_text or ""),
+                    "actions": actions, "reply_id": reply_id,
+                    "mode": str(result.mode or ""),
+                    "store_history": bool(getattr(result, "store_history", True)),
+                }
+            return {
+                "text": str(result.text or ""), "history_text": "",
+                "actions": [], "reply_id": "",
+                "mode": str(result.mode or ""),
+                "store_history": bool(getattr(result, "store_history", True)),
+            }
         finally:
             caps.set_platform(old_platform, old_caps)
 
@@ -168,7 +240,7 @@ class HostHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/")
-        if path not in (BASE + "chat", BASE + "scene/reply"):
+        if path not in (BASE + "chat", BASE + "scene/reply", BASE + "scene/ack"):
             self._send(404, {"ok": False, "error": "not_found"})
             return
         if self._deny_unauthorized():
@@ -193,6 +265,9 @@ class HostHandler(BaseHTTPRequestHandler):
             return
         if path == BASE + "scene/reply":
             self._handle_scene_reply(body)
+            return
+        if path == BASE + "scene/ack":
+            self._handle_scene_ack(body)
             return
         text = str(body.get("text") or "").strip()
         if not text:
@@ -248,23 +323,49 @@ class HostHandler(BaseHTTPRequestHandler):
         if not isinstance(capabilities, dict):
             capabilities = {}
         try:
-            reply = _run_agent(
-                group_id, user_id, nick, text, images,
+            reply = _run_scene_reply(
+                scene, group_id, user_id, nick, text, images,
                 is_private=(scene == "c2c"), is_owner=is_owner,
                 platform=str(body.get("platform") or "host")[:40],
                 capabilities=capabilities,
+                group_key=str(body.get("group_key") or "")[:120],
+                reply_to=(str(body["reply_to"])[:120] if body.get("reply_to") else None),
             )
             self._send(200, {
                 "ok": True,
-                "reply": {
-                    "text": str(getattr(reply, "text", "") or ""),
-                    "mode": str(getattr(reply, "mode", "") or ""),
-                    "store_history": bool(getattr(reply, "store_history", True)),
-                },
+                "reply": reply,
             })
         except Exception as exc:  # noqa: BLE001
             print(f"[host] scene/reply 失败：{type(exc).__name__}", flush=True)
             self._send(500, {"ok": False, "error": "scene_reply_failed"})
+
+    def _handle_scene_ack(self, body: dict[str, Any]) -> None:
+        """适配器发送完成后回执哪些动作成功，主机执行对应的 on_sent 回调。"""
+        reply_id = str(body.get("reply_id") or "").strip()
+        sent_ids = body.get("sent_action_ids")
+        if not reply_id or not isinstance(sent_ids, list):
+            self._send(400, {"ok": False, "error": "invalid_ack"})
+            return
+        with _pending_lock:
+            entry = _pending_replies.pop(reply_id, None)
+        if not entry:
+            self._send(200, {"ok": True, "handled": 0})
+            return
+        created, actions = entry
+        handled = 0
+        if time.time() - created <= _ACTION_TTL:
+            for action_id in sent_ids:
+                action = actions.get(str(action_id))
+                if action is None:
+                    continue
+                callback = getattr(action, "on_sent", None)
+                if callback is not None:
+                    try:
+                        callback()
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"[host] action on_sent 失败：{type(exc).__name__}", flush=True)
+                handled += 1
+        self._send(200, {"ok": True, "handled": handled})
 
 
 class HostHTTPServer(ThreadingHTTPServer):

@@ -127,7 +127,7 @@ def flush(group_id: int) -> None:
         _log(f"[c2c] 处理 {len(batch)} 条，图片 {len(images)} 张")
         result = host_client.run_agent(
             int(group_id), int(uid), nick, text, images,
-            is_private=True, is_owner=owner,
+            is_private=True, is_owner=owner, group_key=group_key, reply_to=reply_to,
         )
         reply, banned = safety.sanitize_reply(result.text)
         if banned:

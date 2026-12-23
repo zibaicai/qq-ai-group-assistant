@@ -23,7 +23,8 @@
 | GET | `/host/v1/memories?q=&limit=` | 可分享记忆只读检索；不返回来源群 |
 | GET | `/host/v1/stickers?q=&limit=` | 表情库只读检索；经 `feature_api` 的 `host_stickers` 提供者 |
 | POST | `/host/v1/chat` | `{"text":"..."}`，调用同一个 `agent.run_agent` |
-| POST | `/host/v1/scene/reply` | 场景适配器委托核心 agent 回复；返回 `{reply:{text,mode,store_history}}` |
+| POST | `/host/v1/scene/reply` | 场景适配器委托核心 agent + 群聊回复后处理；返回 text/history_text/actions/reply_id/mode |
+| POST | `/host/v1/scene/ack` | 适配器回传已发送动作 id，触发主机 `on_sent` 回调 |
 
 示例：
 
@@ -44,8 +45,9 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:18081/host/v1/chat `
 - `/memories` 只读共享记忆；`/stickers` 只读列表，不暴露文件路径，也不绕过发送闸门。
 - `/chat` 目前只做本机文本对话（走私有场景），表情发送/场景回执仍由 QQ 适配器的
   发送链路暂管。
-- 第三阶段起，QQ 群/私聊的核心 agent 回复已由 `host_client` 委托 `/host/v1/scene/reply`；
-  触发、合并、发送和表情回复后处理仍在 QQ 适配器，尚未全部场景动作 API 化。
+- 第三、四阶段起，QQ 群/私聊的核心 agent 回复和群聊回复后处理（结构化媒体动作 + ACK）
+  已由 `host_client` 委托 `/host/v1/scene/reply`；触发、合并、实际发送、安全清洗仍在
+  QQ 适配器，尚未全部场景动作 API 化。
 - 后续：场景注册/能力接口、媒体动作回执、DSH 薄适配器。
 
 ## 验证

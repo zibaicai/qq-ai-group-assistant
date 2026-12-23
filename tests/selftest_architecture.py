@@ -111,7 +111,9 @@ def main() -> None:
                 "docs/design/主机服务-API-v1.md",
                 "docs/adr/0036-host-service-standalone.md",
                 "docs/adr/0037-host-delegate-scene-reply.md",
-                "docs/design/场景回复委托-主机服务.md"):
+                "docs/design/场景回复委托-主机服务.md",
+                "docs/adr/0038-host-reply-actions-ack.md",
+                "docs/design/场景媒体动作与ACK.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

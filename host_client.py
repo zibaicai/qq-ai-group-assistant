@@ -9,11 +9,25 @@ import json
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass, field
 from typing import Any
 
 import agent
 import caps
 import config
+
+
+@dataclass
+class SceneReply:
+    """主机已做群聊回复后处理的返回值（与 agent.AgentReply 字段兼容）。"""
+
+    text: str
+    mode: str
+    store_history: bool = True
+    history_text: str = ""
+    actions: list[dict[str, Any]] = field(default_factory=list)
+    reply_id: str = ""
+    delegated: bool = True
 
 
 def _post_json(path: str, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
@@ -31,7 +45,8 @@ def _post_json(path: str, payload: dict[str, Any], timeout: float) -> dict[str, 
 
 def run_agent(group_id: int, user_id: int, nick: str, text: str,
               images: list[str] | None = None, *, is_private: bool = False,
-              is_owner: bool | None = None) -> agent.AgentReply:
+              is_owner: bool | None = None, group_key: str = "",
+              reply_to: str | None = None) -> agent.AgentReply | SceneReply:
     """和 agent.run_agent 同签名；委托开启时走本机主机 API。"""
     if not bool(getattr(config, "HOST_DELEGATE", False)):
         return agent.run_agent(
@@ -43,6 +58,7 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
         "group_id": int(group_id), "user_id": int(user_id), "nick": str(nick or ""),
         "text": str(text or ""), "images": list(images or [])[:3],
         "is_private": bool(is_private), "is_owner": is_owner,
+        "group_key": str(group_key or ""), "reply_to": reply_to,
         "platform": caps.platform(), "capabilities": caps.capabilities(),
     }
     try:
@@ -50,10 +66,13 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
         if not data.get("ok"):
             raise RuntimeError(str(data.get("error") or "host_error"))
         reply = data.get("reply") or {}
-        return agent.AgentReply(
-            str(reply.get("text") or ""),
-            str(reply.get("mode") or "task"),
+        return SceneReply(
+            text=str(reply.get("text") or ""),
+            mode=str(reply.get("mode") or "task"),
             store_history=bool(reply.get("store_history", True)),
+            history_text=str(reply.get("history_text") or ""),
+            actions=list(reply.get("actions") or []),
+            reply_id=str(reply.get("reply_id") or ""),
         )
     except Exception as exc:  # noqa: BLE001
         print(f"[host-client] 委托失败：{type(exc).__name__}: {exc}", flush=True)
@@ -66,3 +85,19 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
         return agent.AgentReply(
             "主机服务暂时不可用，这次没能生成回复。", "task", store_history=False
         )
+
+
+def ack_scene(reply_id: str, sent_action_ids: list[str]) -> bool:
+    """告诉 host_service 哪些媒体动作已成功发出；失败只记日志，不打断回复流程。"""
+    if not reply_id:
+        return True
+    try:
+        data = _post_json(
+            "/host/v1/scene/ack",
+            {"reply_id": reply_id, "sent_action_ids": list(sent_action_ids)},
+            15.0,
+        )
+        return bool(data.get("ok"))
+    except Exception as exc:  # noqa: BLE001
+        print(f"[host-client] ack 失败：{type(exc).__name__}: {exc}", flush=True)
+        return False

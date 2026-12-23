@@ -41,5 +41,6 @@
 | [0035](0035-host-service-api-v1.md) | 主机服务 API v1（助手本体不依赖 QQ/DSH） | Accepted |
 | [0036](0036-host-service-standalone.md) | 主机服务独立常驻进程（第二阶段） | Accepted |
 | [0037](0037-host-delegate-scene-reply.md) | 场景适配器委托主机服务核心回复（第三阶段） | Accepted |
+| [0038](0038-host-reply-actions-ack.md) | 主机聚合回复后处理、媒体动作与 ACK（第四阶段） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

@@ -160,12 +160,35 @@ def flush(group_id: int) -> None:
                 images = images + [u for u in imgs if u not in images]
         images = images[:3]
         _log(f"group={group_id} user={nick}({uid}) 处理 {len(batch)} 条，图片 {len(images)} 张")
-        result = host_client.run_agent(int(group_id), int(uid), nick, text, images)
-        reply_ctx = feature_api.ReplyContext(
-            group_id=int(group_id), group_key=group_key, user_id=int(uid),
-            nick=nick, mode=result.mode, text=text, reply_to=reply_to,
+        result = host_client.run_agent(
+            int(group_id), int(uid), nick, text, images,
+            group_key=group_key, reply_to=reply_to,
         )
-        outcome = feature_api.process_reply(reply_ctx, result.text)
+        delegated = bool(getattr(result, "delegated", False))
+        if delegated:
+            outcome = feature_api.ReplyOutcome(
+                text=str(getattr(result, "text", "") or ""),
+                history_text=str(getattr(result, "history_text", "") or ""),
+                actions=[
+                    feature_api.ReplyAction(
+                        kind=str(a.get("kind") or ""), path=str(a.get("path") or ""),
+                        meta={**dict(a.get("meta") or {}),
+                              "_action_id": str(a.get("id") or "")},
+                        log_text=str(a.get("log_text") or ""),
+                        log_kind=str(a.get("log_kind") or "text"),
+                    )
+                    for a in (getattr(result, "actions", None) or [])
+                    if isinstance(a, dict)
+                ],
+            )
+            reply_id = str(getattr(result, "reply_id", "") or "")
+        else:
+            reply_ctx = feature_api.ReplyContext(
+                group_id=int(group_id), group_key=group_key, user_id=int(uid),
+                nick=nick, mode=result.mode, text=text, reply_to=reply_to,
+            )
+            outcome = feature_api.process_reply(reply_ctx, result.text)
+            reply_id = ""
         reply, banned = safety.sanitize_reply(outcome.text)
         if banned:
             _log(f"回复含禁用称谓已清理: {banned}")
@@ -194,6 +217,7 @@ def flush(group_id: int) -> None:
                 except Exception:  # noqa: BLE001
                     pass
         action_sent = False
+        sent_action_ids: list[str] = []
         for action in outcome.actions:
             if action.kind != "image":
                 _log(f"未知附加动作：{action.kind}")
@@ -222,6 +246,11 @@ def flush(group_id: int) -> None:
                     )
                 except Exception:  # noqa: BLE001
                     pass
+            action_id = str((action.meta or {}).get("_action_id") or "")
+            if action_id:
+                sent_action_ids.append(action_id)
+        if reply_id:
+            host_client.ack_scene(reply_id, sent_action_ids)
         if action_sent and not text_sent:
             _notify_handled()
         if not text_sent and not action_sent:

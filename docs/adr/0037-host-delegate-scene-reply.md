@@ -1,6 +1,6 @@
 # ADR-0037：场景适配器委托主机服务核心回复（第三阶段）
 
-- 状态：Accepted
+- 状态：Accepted（回复后处理与动作回执已由 ADR-0038 迁入主机）
 - 日期：2026-12-23
 - 相关：ADR-0035、ADR-0036（主机服务独立进程）、ADR-0006（主体/能力/场景）
 
@@ -27,7 +27,7 @@ host_service；场景侧继续负责自己的触发、合并、冷却、发送�
 2. `scene_group.flush` / `scene_c2c.flush` 的 agent 调用改为 `host_client.run_agent`。
    其余仍留在适配器：触发判定、pending 合并、限流/冷却、group_log/social/lexicon 记录、
    `feature_api.process_reply`、`safety.sanitize_reply`、文字/图片发送、重试、历史写入、
-   `on_handled`。
+   `on_handled`（后续 ADR-0038 将群聊回复后处理与动作回执也迁入主机）。
 3. 新主机端点 `POST /host/v1/scene/reply`：
    - 校验 scene=group/c2c、group_id/user_id、text/images；返回
      `{"ok":true,"reply":{"text","mode","store_history"}}`；

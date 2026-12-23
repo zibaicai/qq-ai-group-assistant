@@ -95,6 +95,10 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   适配器；host 临时装载场景 caps。`send_sticker` 的待发送队列跨进程落 SQLite
   `sticker_send_queue`，由适配器 `take_queued_send` 原子取出（见
   [ADR-0037](docs/adr/0037-host-delegate-scene-reply.md)）。
+- 主机回复后处理与动作回执：群聊 `/scene/reply` 在主机内执行 `feature_api.process_reply`，
+  返回结构化媒体动作；适配器发送成功后 POST `/scene/ack`，主机才调用 `on_sent`
+  （表情发送记录）。本地/回退路径仍本地执行回复钩子。见
+  [ADR-0038](docs/adr/0038-host-reply-actions-ack.md)。
 - 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
   初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见
   [ADR-0031](docs/adr/0031-secondary-llm-budget.md)）；CI 工作流在 `.github/workflows/tests.yml`。
