@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 import agent
 import config
+import host_client
 import identity
 import safety
 import store
@@ -124,7 +125,7 @@ def flush(group_id: int) -> None:
                 images = images + [u for u in imgs if u not in images]
         images = images[:3]
         _log(f"[c2c] 处理 {len(batch)} 条，图片 {len(images)} 张")
-        result = agent.run_agent(
+        result = host_client.run_agent(
             int(group_id), int(uid), nick, text, images,
             is_private=True, is_owner=owner,
         )

@@ -22,6 +22,7 @@ def clean(gid: int) -> None:
 
 
 def main_test() -> None:
+    config.HOST_DELEGATE = False  # 本自检直接 monkeypatch 本进程 agent.run_agent
     assert main._private_allowed is scene_c2c.allowed
     assert main._private_owner is scene_c2c.is_owner
     assert main._private_pending is scene_c2c.pending

@@ -402,6 +402,15 @@ CREATE TABLE IF NOT EXISTS sticker_sends (
 );
 CREATE INDEX IF NOT EXISTS idx_sticker_sends_group ON sticker_sends(group_id, ts);
 
+CREATE TABLE IF NOT EXISTS sticker_send_queue (
+    assistant_id TEXT    NOT NULL DEFAULT '',
+    group_id     INTEGER NOT NULL,
+    user_id      INTEGER NOT NULL,
+    sticker_id   TEXT    NOT NULL,
+    queued       REAL    NOT NULL,
+    PRIMARY KEY (assistant_id, group_id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS sticker_feedback (
     assistant_id TEXT    NOT NULL DEFAULT '',
     group_id     INTEGER NOT NULL,

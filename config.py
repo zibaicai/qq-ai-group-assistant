@@ -107,6 +107,10 @@ HOST_API_PORT = env_int("HOST_API_PORT", 18081)
 HOST_API_TOKEN = env("HOST_API_TOKEN", "")
 HOST_SCENE_ID = env_int("HOST_SCENE_ID", -990000001)   # 本机对话的独立记忆场景（避免和真实 QQ 群撞号）
 HOST_PID_FILE = env("HOST_PID_FILE", str(DATA_DIR / "host_service.pid"))
+# QQ 适配器把核心 agent 回复委托给独立主机服务；默认关闭，部署时在 .env 开启
+HOST_DELEGATE = env("HOST_DELEGATE", "0") == "1"
+HOST_DELEGATE_FALLBACK = env("HOST_DELEGATE_FALLBACK", "1") == "1"  # 主机暂时不可用时回退本进程 agent
+HOST_DELEGATE_TIMEOUT = env_float("HOST_DELEGATE_TIMEOUT", 180.0)
 
 # ---- 行为 ----
 TRIGGER_PREFIX = env("TRIGGER_PREFIX", "!ai")     # 前缀触发（@ 始终触发）

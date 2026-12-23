@@ -1,7 +1,7 @@
 """主机服务 API v1：助手本体的本地接口，不依赖 QQ / DSH 是否在线。
 
-监听默认 127.0.0.1:18081。场景适配器通过 HTTP 访问本体能力；本模块只读自我/记忆/
-表情库，并提供一个本机主人对话入口。它不 import 任何具体 QQ 场景模块。
+监听默认 127.0.0.1:18081。场景适配器通过 HTTP 访问本体能力；本模块提供本机对话和
+场景 agent 回复委托。它不 import 任何具体 QQ 场景模块。
 
 Endpoints:
   GET  /host/v1/status
@@ -9,6 +9,7 @@ Endpoints:
   GET  /host/v1/memories?q=&limit=
   GET  /host/v1/stickers?q=&limit=
   POST /host/v1/chat   {"text": "..."}
+  POST /host/v1/scene/reply  {"scene":"group|c2c", ...}
 可选 HOST_API_TOKEN 会要求 X-Host-Token 或 Authorization: Bearer。
 """
 from __future__ import annotations
@@ -27,6 +28,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import agent
+import caps
 import config
 import feature_api
 import memory_recall
@@ -38,6 +40,7 @@ TEXT_MAX = 8_000
 _STARTED_AT = time.time()
 _server: "HostHTTPServer | None" = None
 _thread: threading.Thread | None = None
+_agent_lock = threading.Lock()
 PID_FILE = config.HOST_PID_FILE
 
 
@@ -47,6 +50,24 @@ def _owner_id() -> int:
     except Exception:  # noqa: BLE001
         owners = []
     return owners[0] if owners else 1
+
+
+def _run_agent(group_id: int, user_id: int, nick: str, text: str,
+               images: list[str] | None = None, *, is_private: bool,
+               is_owner: bool | None, platform: str = "host",
+               capabilities: dict[str, Any] | None = None):
+    """串行调用核心 agent，并临时装载发起场景的 caps（发图能力/格式）。"""
+    with _agent_lock:
+        old_platform = caps.platform()
+        old_caps = caps.capabilities()
+        try:
+            caps.set_platform(str(platform or "host"), dict(capabilities or {}))
+            return agent.run_agent(
+                group_id, user_id, nick, text, images,
+                is_private=is_private, is_owner=is_owner,
+            )
+        finally:
+            caps.set_platform(old_platform, old_caps)
 
 
 def _int_value(values: dict[str, list[str]], key: str, default: int,
@@ -146,7 +167,8 @@ class HostHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
-        if parsed.path.rstrip("/") != BASE + "chat":
+        path = parsed.path.rstrip("/")
+        if path not in (BASE + "chat", BASE + "scene/reply"):
             self._send(404, {"ok": False, "error": "not_found"})
             return
         if self._deny_unauthorized():
@@ -169,6 +191,9 @@ class HostHandler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, ValueError, json.JSONDecodeError):
             self._send(400, {"ok": False, "error": "invalid_json"})
             return
+        if path == BASE + "scene/reply":
+            self._handle_scene_reply(body)
+            return
         text = str(body.get("text") or "").strip()
         if not text:
             self._send(400, {"ok": False, "error": "text_required"})
@@ -179,9 +204,9 @@ class HostHandler(BaseHTTPRequestHandler):
         nick = str(body.get("nick") or "本机").strip()[:40] or "本机"
         try:
             # 本机 API 是主人自己的本地入口；场景固定为本机独立 scene_id。
-            reply = agent.run_agent(
+            reply = _run_agent(
                 config.HOST_SCENE_ID, _owner_id(), nick, text,
-                is_private=True, is_owner=True,
+                is_private=True, is_owner=True, platform="host", capabilities={},
             )
             self._send(200, {
                 "ok": True,
@@ -193,6 +218,53 @@ class HostHandler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             print(f"[host] chat 失败：{type(exc).__name__}", flush=True)
             self._send(500, {"ok": False, "error": "chat_failed"})
+
+    def _handle_scene_reply(self, body: dict[str, Any]) -> None:
+        """QQ（或未来其他）场景适配器委托核心 agent；场景触发/发送仍在适配器。"""
+        scene = str(body.get("scene") or "").strip().lower()
+        if scene not in ("group", "c2c"):
+            self._send(400, {"ok": False, "error": "invalid_scene"})
+            return
+        try:
+            group_id = int(body.get("group_id"))
+            user_id = int(body.get("user_id"))
+        except (TypeError, ValueError):
+            self._send(400, {"ok": False, "error": "invalid_ids"})
+            return
+        text = str(body.get("text") or "").strip()
+        raw_images = body.get("images") or []
+        if not isinstance(raw_images, list):
+            self._send(400, {"ok": False, "error": "invalid_images"})
+            return
+        images = [str(x) for x in raw_images if str(x).strip()][:3]
+        if (not text and not images) or len(text) > TEXT_MAX * 2:
+            self._send(400, {"ok": False, "error": "bad_text"})
+            return
+        nick = str(body.get("nick") or "群友").strip()[:80] or "群友"
+        is_owner = body.get("is_owner")
+        if is_owner is not None:
+            is_owner = bool(is_owner)
+        capabilities = body.get("capabilities")
+        if not isinstance(capabilities, dict):
+            capabilities = {}
+        try:
+            reply = _run_agent(
+                group_id, user_id, nick, text, images,
+                is_private=(scene == "c2c"), is_owner=is_owner,
+                platform=str(body.get("platform") or "host")[:40],
+                capabilities=capabilities,
+            )
+            self._send(200, {
+                "ok": True,
+                "reply": {
+                    "text": str(getattr(reply, "text", "") or ""),
+                    "mode": str(getattr(reply, "mode", "") or ""),
+                    "store_history": bool(getattr(reply, "store_history", True)),
+                },
+            })
+        except Exception as exc:  # noqa: BLE001
+            print(f"[host] scene/reply 失败：{type(exc).__name__}", flush=True)
+            self._send(500, {"ok": False, "error": "scene_reply_failed"})
 
 
 class HostHTTPServer(ThreadingHTTPServer):

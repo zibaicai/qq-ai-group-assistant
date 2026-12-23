@@ -39,6 +39,8 @@ def main() -> int:
     env = dict(os.environ)
     old = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = str(ROOT) + (os.pathsep + old if old else "")
+    # 自检里的 scene 适配器用 monkeypatch 的本进程 agent；不让生产 .env 的委托开关影响测试。
+    env["HOST_DELEGATE"] = "0"
     failed: list[str] = []
     for f in files:
         print(f"=== {f.name} ===")

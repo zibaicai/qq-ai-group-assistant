@@ -90,6 +90,11 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   常驻进程（本地 start_host.bat / 云端 systemd），main 不再内嵌；两进程共享 SQLite
   使用 WAL + busy_timeout；QQ 适配器尚未完全委托（见
   [ADR-0035](docs/adr/0035-host-service-api-v1.md)、[ADR-0036](docs/adr/0036-host-service-standalone.md)）。
+- 场景回复委托：QQ 群/私聊 `flush` 通过 `host_client.run_agent` 调用独立主机
+  `/host/v1/scene/reply`（`HOST_DELEGATE=1` 时），触发/合并/发送/表情回复钩子仍在
+  适配器；host 临时装载场景 caps。`send_sticker` 的待发送队列跨进程落 SQLite
+  `sticker_send_queue`，由适配器 `take_queued_send` 原子取出（见
+  [ADR-0037](docs/adr/0037-host-delegate-scene-reply.md)）。
 - 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
   初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见
   [ADR-0031](docs/adr/0031-secondary-llm-budget.md)）；CI 工作流在 `.github/workflows/tests.yml`。

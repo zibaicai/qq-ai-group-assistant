@@ -53,6 +53,7 @@ def clean() -> None:
 
 
 def main() -> None:
+    config.HOST_DELEGATE = False  # 本自检直接 monkeypatch 本进程 agent.run_agent
     old_dir = config.STICKER_DIR
     tmp = tempfile.TemporaryDirectory()
     root = Path(tmp.name)

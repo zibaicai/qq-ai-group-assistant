@@ -306,26 +306,19 @@ def preview_data_url(entry: dict[str, Any], max_bytes: int = 2_000_000) -> tuple
     return f"data:{mime};base64," + base64.b64encode(raw).decode("ascii"), ""
 
 
-_queued: dict[tuple[int, int], tuple[str, float]] = {}
-
-
 def queue_send(group_id: int, user_id: int, sticker_id: str, now: float | None = None) -> None:
-    stamp = time.time() if now is None else float(now)
-    with _lock:
-        _queued[(int(group_id), int(user_id))] = (str(sticker_id), stamp)
+    # 跨进程：主机进程里 agent 的 send_sticker 工具入队，QQ 适配器在回复处理时取出。
+    store.sticker_queue_store.queue_send(group_id, user_id, sticker_id, now=now)
 
 
 def take_queued_send(group_id: int, user_id: int, now: float | None = None,
                      ttl: float = 180.0) -> dict[str, Any] | None:
-    stamp = time.time() if now is None else float(now)
-    with _lock:
-        item = _queued.pop((int(group_id), int(user_id)), None)
+    item = store.sticker_queue_store.take_queued_send(
+        group_id, user_id, now=now, ttl=ttl
+    )
     if not item:
         return None
-    sticker_id, queued_at = item
-    if stamp - queued_at > ttl:
-        return None
-    return find_entry(sticker_id)
+    return find_entry(item[0])
 
 
 def _variants(tag: str, alias_map: dict[str, str] | None = None,

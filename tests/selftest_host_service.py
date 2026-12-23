@@ -14,6 +14,7 @@ import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
+import caps
 import config
 import host_service
 import store
@@ -111,9 +112,13 @@ def main() -> None:
 
         print("== 4. 本机对话调用本体 agent ==")
 
-        def fake_run(group_id, user_id, nick, text, **kwargs):
+        seen_caps: dict = {}
+
+        def fake_run(group_id, user_id, nick, text, images=None, **kwargs):
+            got.clear()
             got.update({"group_id": group_id, "user_id": user_id, "nick": nick,
-                        "text": text, **kwargs})
+                        "text": text, "images": images, **kwargs})
+            seen_caps.update(platform=caps.platform(), capabilities=caps.capabilities())
             return SimpleNamespace(text="本机测试回复", mode="chat", store_history=True)
 
         host_service.agent.run_agent = fake_run
@@ -125,6 +130,31 @@ def main() -> None:
         assert got["is_private"] is True and got["is_owner"] is True, got
         assert isinstance(got["user_id"], int), got
         print("  chat 通过固定本机场景走 run_agent OK")
+
+        print("== 4b. 场景回复委托透传场景与 caps ==")
+        old_outer_platform = caps.platform()
+        old_outer_caps = caps.capabilities()
+        caps.set_platform("outer", {"outer_marker": True})
+        try:
+            code, data = _request(
+                port, "POST", "/host/v1/scene/reply",
+                body={
+                    "scene": "group", "group_id": 12345, "user_id": 67890,
+                    "nick": "测试群友", "text": "对比一下", "images": ["https://example.com/a.png"],
+                    "is_private": False, "is_owner": None,
+                    "platform": "onebot", "capabilities": {"send_image": True, "gif_images": False},
+                }, **auth,
+            )
+            assert code == 200 and data["ok"] and data["reply"]["text"] == "本机测试回复", (code, data)
+            assert got["group_id"] == 12345 and got["user_id"] == 67890, got
+            assert got["is_private"] is False and got["is_owner"] is None, got
+            assert got["images"] == ["https://example.com/a.png"], got
+            assert seen_caps == {"platform": "onebot",
+                                 "capabilities": {"send_image": True, "gif_images": False}}, seen_caps
+            assert caps.platform() == "outer" and caps.capabilities() == {"outer_marker": True}
+        finally:
+            caps.set_platform(old_outer_platform, old_outer_caps)
+        print("  场景回复委托与 caps 装载/恢复 OK")
 
         print("== 5. 无 token 时不锁死本机服务，错误请求有保护 ==")
         config.HOST_API_TOKEN = ""
