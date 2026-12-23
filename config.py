@@ -100,6 +100,12 @@ QQOFFICIAL_APPID = env("QQOFFICIAL_APPID", "").strip()
 QQOFFICIAL_SECRET = env("QQOFFICIAL_SECRET", "").strip()
 LISTEN_HOST = env("LISTEN_HOST", "127.0.0.1")
 LISTEN_PORT = env_int("LISTEN_PORT", 18080)
+# 主机服务 API：助手本体在主机上的本地接口，不依赖 QQ/DSH 是否在线
+HOST_API_ENABLED = env("HOST_API_ENABLED", "1") == "1"
+HOST_API_HOST = env("HOST_API_HOST", "127.0.0.1")
+HOST_API_PORT = env_int("HOST_API_PORT", 18081)
+HOST_API_TOKEN = env("HOST_API_TOKEN", "")
+HOST_SCENE_ID = env_int("HOST_SCENE_ID", -990000001)   # 本机对话的独立记忆场景（避免和真实 QQ 群撞号）
 
 # ---- 行为 ----
 TRIGGER_PREFIX = env("TRIGGER_PREFIX", "!ai")     # 前缀触发（@ 始终触发）

@@ -24,6 +24,7 @@ import alerts
 import config
 import feature_api
 import health
+import host_service
 import identity
 import onebot
 import proactive
@@ -267,6 +268,12 @@ def main() -> None:
 
     # HTTP 服务始终启动（/health、/sync/* 都挂在这里）
     onebot.start_server(on_event)
+    if config.HOST_API_ENABLED:
+        try:
+            host_service.start_server()
+            log(f"主机服务：http://{config.HOST_API_HOST}:{config.HOST_API_PORT}/host/v1/status")
+        except Exception as exc:  # noqa: BLE001
+            log(f"主机服务启动失败：{type(exc).__name__}: {exc}")
     active = transport.active_name()
     log(f"传输层：{active}")
     if active != "onebot":

@@ -1,0 +1,229 @@
+"""主机服务 API v1：助手本体的本地接口，不依赖 QQ / DSH 是否在线。
+
+监听默认 127.0.0.1:18081。场景适配器通过 HTTP 访问本体能力；本模块只读自我/记忆/
+表情库，并提供一个本机主人对话入口。它不 import 任何具体 QQ 场景模块。
+
+Endpoints:
+  GET  /host/v1/status
+  GET  /host/v1/self
+  GET  /host/v1/memories?q=&limit=
+  GET  /host/v1/stickers?q=&limit=
+  POST /host/v1/chat   {"text": "..."}
+可选 HOST_API_TOKEN 会要求 X-Host-Token 或 Authorization: Bearer。
+"""
+from __future__ import annotations
+
+import hmac
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+import agent
+import config
+import feature_api
+import memory_recall
+import self_profile
+
+BASE = "/host/v1/"
+BODY_MAX = 32_768
+TEXT_MAX = 8_000
+_STARTED_AT = time.time()
+_server: "HostHTTPServer | None" = None
+_thread: threading.Thread | None = None
+
+
+def _owner_id() -> int:
+    try:
+        owners = sorted(int(x) for x in config.OWNER_IDS)
+    except Exception:  # noqa: BLE001
+        owners = []
+    return owners[0] if owners else 1
+
+
+def _int_value(values: dict[str, list[str]], key: str, default: int,
+               low: int, high: int) -> int:
+    try:
+        value = int((values.get(key) or [str(default)])[0])
+    except (TypeError, ValueError):
+        value = default
+    return max(low, min(high, value))
+
+
+class HostHandler(BaseHTTPRequestHandler):
+    server_version = "XiaolanyuHost/1.0"
+
+    def log_message(self, fmt: str, *args: Any) -> None:  # noqa: D401
+        return
+
+    def _send(self, status: int, payload: dict[str, Any]) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(raw)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _authorized(self) -> bool:
+        token = str(getattr(config, "HOST_API_TOKEN", "") or "")
+        if not token:
+            return True
+        got = self.headers.get("X-Host-Token") or ""
+        if not got:
+            auth = self.headers.get("Authorization") or ""
+            if auth.lower().startswith("bearer "):
+                got = auth[7:].strip()
+        return hmac.compare_digest(got, token)
+
+    def _deny_unauthorized(self) -> bool:
+        if self._authorized():
+            return False
+        self._send(401, {"ok": False, "error": "unauthorized"})
+        return True
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if not parsed.path.startswith(BASE):
+            self._send(404, {"ok": False, "error": "not_found"})
+            return
+        if self._deny_unauthorized():
+            return
+        path = parsed.path.rstrip("/")
+        params = parse_qs(parsed.query)
+        try:
+            if path == BASE + "status":
+                profile = self_profile.load()
+                self._send(200, {
+                    "ok": True,
+                    "service": "xiaolanyu-host",
+                    "api_version": "1",
+                    "assistant_id": config.ASSISTANT_ID,
+                    "assistant_name": profile.get("name", ""),
+                    "uptime_sec": int(time.time() - _STARTED_AT),
+                    "scene_id": config.HOST_SCENE_ID,
+                    "capabilities": ["status", "self", "memories", "stickers", "chat"],
+                })
+            elif path == BASE + "self":
+                self._send(200, {
+                    "ok": True, "assistant_id": config.ASSISTANT_ID,
+                    "profile": self_profile.load(),
+                })
+            elif path == BASE + "memories":
+                q = (params.get("q") or [""])[0].strip()
+                limit = _int_value(params, "limit", 10, 1, 50)
+                hits = memory_recall.search_shared(q, limit=limit)
+                items = [{
+                    "id": int(hit.get("id") or 0),
+                    "when": float(hit.get("when") or 0),
+                    "text": str(hit.get("text") or ""),
+                    "tags": str(hit.get("tags") or ""),
+                } for hit in hits]
+                self._send(200, {"ok": True, "items": items})
+            elif path == BASE + "stickers":
+                q = (params.get("q") or [""])[0].strip()
+                limit = _int_value(params, "limit", 8, 1, 20)
+                feature_api.ensure_loaded()
+                items = feature_api.collect("host_stickers", None, query=q, limit=limit)
+                self._send(200, {"ok": True, "items": [i for i in items if isinstance(i, dict)]})
+            else:
+                self._send(404, {"ok": False, "error": "not_found"})
+        except Exception as exc:  # noqa: BLE001
+            print(f"[host] GET {parsed.path} 失败：{type(exc).__name__}", flush=True)
+            self._send(500, {"ok": False, "error": "internal_error"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if parsed.path.rstrip("/") != BASE + "chat":
+            self._send(404, {"ok": False, "error": "not_found"})
+            return
+        if self._deny_unauthorized():
+            return
+        ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if ctype != "application/json":
+            self._send(415, {"ok": False, "error": "content_type_must_be_json"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0 or length > BODY_MAX:
+            self._send(413 if length > BODY_MAX else 400, {"ok": False, "error": "bad_body_size"})
+            return
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(body, dict):
+                raise ValueError("body must be an object")
+        except (UnicodeDecodeError, ValueError, json.JSONDecodeError):
+            self._send(400, {"ok": False, "error": "invalid_json"})
+            return
+        text = str(body.get("text") or "").strip()
+        if not text:
+            self._send(400, {"ok": False, "error": "text_required"})
+            return
+        if len(text) > TEXT_MAX:
+            self._send(413, {"ok": False, "error": "text_too_long"})
+            return
+        nick = str(body.get("nick") or "本机").strip()[:40] or "本机"
+        try:
+            # 本机 API 是主人自己的本地入口；场景固定为本机独立 scene_id。
+            reply = agent.run_agent(
+                config.HOST_SCENE_ID, _owner_id(), nick, text,
+                is_private=True, is_owner=True,
+            )
+            self._send(200, {
+                "ok": True,
+                "reply": str(getattr(reply, "text", "") or ""),
+                "mode": str(getattr(reply, "mode", "") or ""),
+                "store_history": bool(getattr(reply, "store_history", True)),
+                "assistant_id": config.ASSISTANT_ID,
+            })
+        except Exception as exc:  # noqa: BLE001
+            print(f"[host] chat 失败：{type(exc).__name__}", flush=True)
+            self._send(500, {"ok": False, "error": "chat_failed"})
+
+
+class HostHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def create_server(host: str | None = None, port: int | None = None) -> HostHTTPServer:
+    """创建但不启动服务（测试用 port=0 取随机端口）。"""
+    bind_host = host or config.HOST_API_HOST
+    bind_port = config.HOST_API_PORT if port is None else int(port)
+    return HostHTTPServer((bind_host, bind_port), HostHandler)
+
+
+def start_server(host: str | None = None, port: int | None = None) -> HostHTTPServer:
+    global _server, _thread, _STARTED_AT
+    if _server is not None:
+        return _server
+    _STARTED_AT = time.time()
+    server = create_server(host, port)
+    thread = threading.Thread(target=server.serve_forever, name="host-api", daemon=True)
+    thread.start()
+    _server, _thread = server, thread
+    return server
+
+
+def stop_server() -> None:
+    global _server, _thread
+    server, thread = _server, _thread
+    _server, _thread = None, None
+    if server is not None:
+        server.shutdown()
+        server.server_close()
+    if thread is not None:
+        thread.join(timeout=2)
+
+
+def server_address() -> tuple[str, int] | None:
+    if _server is None:
+        return None
+    return _server.server_address[0], int(_server.server_address[1])

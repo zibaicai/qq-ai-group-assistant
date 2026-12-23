@@ -38,5 +38,6 @@
 | [0032](0032-shareable-memory-visibility.md) | 可分享记忆层与场景可见性（跨群提炼记忆 v1） | Accepted |
 | [0033](0033-group-addressing-triggers.md) | 群聊唤醒分层（@ / 直呼 / 灰区 / 随机主动） | Accepted |
 | [0034](0034-search-budget-v2.md) | 检索预算 v2（任务分档、批量查询与真实上限提示） | Accepted |
+| [0035](0035-host-service-api-v1.md) | 主机服务 API v1（助手本体不依赖 QQ/DSH） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

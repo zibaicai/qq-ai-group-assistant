@@ -29,7 +29,7 @@ ROOT = pathlib.Path(__file__).resolve().parent
 
 ROOT_ALLOWED = {
     "addressing", "agent", "alerts", "backup_cloud", "blocks", "caps", "config", "feature_api",
-    "feature_flags", "health", "identity", "lint_imports", "llm", "main", "media",
+    "feature_flags", "health", "host_service", "identity", "lint_imports", "llm", "main", "media",
     "memory_activation", "memory_recall", "netx", "onebot", "persona", "persona_local", "proactive", "roster",
     "run_tests", "safety", "scene_c2c", "scene_group", "scene_group_blocks",
     "scene_group_tools", "scenes", "search", "self_profile", "slots", "social", "sync",

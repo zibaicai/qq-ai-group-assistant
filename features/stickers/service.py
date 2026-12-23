@@ -133,3 +133,14 @@ def register() -> None:
     feature_api.register_hook("tick", on_tick, feature="stickers", priority=50)
     feature_api.register_hook("daily", on_daily, feature="stickers", priority=50)
     feature_api.register_hook("on_message", on_message, feature="stickers", priority=40)
+    feature_api.register_provider("host_stickers", _host_search, feature="stickers")
+
+
+def _host_search(ctx=None, *, query: str = "", limit: int = 8) -> list[dict]:
+    """给主机服务 API 的只读表情检索（不绕过发送闸门，不提供图片路径）。"""
+    fields = ("id", "format", "verified", "enabled", "description", "category",
+              "scenes", "intents", "emotions", "tones")
+    return [
+        {field: entry.get(field) for field in fields}
+        for entry in stickers.search(str(query or ""), int(limit or 8))
+    ]

@@ -106,7 +106,9 @@ def main() -> None:
                 "docs/adr/0033-group-addressing-triggers.md",
                 "docs/design/群聊唤醒分层.md",
                 "docs/adr/0034-search-budget-v2.md",
-                "docs/design/检索预算与批量查询.md"):
+                "docs/design/检索预算与批量查询.md",
+                "docs/adr/0035-host-service-api-v1.md",
+                "docs/design/主机服务-API-v1.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

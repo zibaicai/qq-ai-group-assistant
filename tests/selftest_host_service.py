@@ -1,0 +1,152 @@
+"""主机服务 API v1 自检：不依赖 QQ/DSH，覆盖状态/自我/共享记忆/表情/对话与鉴权。不联网。"""
+from __future__ import annotations
+
+import json
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from types import SimpleNamespace
+
+import config
+import host_service
+from features.stickers import library
+from store import shared_memory
+
+
+def _request(port: int, method: str, path: str, *, body=None, token: str = ""):
+    headers = {}
+    if token:
+        headers["X-Host-Token"] = token
+    data = None
+    if body is not None:
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}", data=data, headers=headers, method=method
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(req, timeout=5) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            payload = json.loads(exc.read().decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            payload = {}
+        return exc.code, payload
+
+
+def main() -> None:
+    old_token = config.HOST_API_TOKEN
+    old_aid = config.ASSISTANT_ID
+    old_dir = config.STICKER_DIR
+    old_scene = config.HOST_SCENE_ID
+    old_run = host_service.agent.run_agent
+    aid = f"host-selftest-{time.time_ns()}"
+    token = f"host-token-{time.time_ns()}"
+    mid = None
+    server = None
+    tmp = tempfile.TemporaryDirectory(prefix="host-service-")
+    got: dict = {}
+
+    try:
+        config.ASSISTANT_ID = aid
+        config.HOST_API_TOKEN = token
+        config.HOST_SCENE_ID = -990_123_456
+        mid = shared_memory.add_shared(
+            "主机服务测试共享记忆-" + aid, tags="host-api", assistant_id=aid
+        )
+        assert mid
+
+        sticker_dir = Path(tmp.name)
+        (sticker_dir / "test-cat.png").write_bytes(b"not-a-real-png")
+        (sticker_dir / "manifest.json").write_text(json.dumps({
+            "version": 1,
+            "stickers": [{
+                "id": "host-test-cat", "file": "test-cat.png", "format": "png",
+                "verified": True, "enabled": True, "description": "测试猫",
+                "category": "测试", "emotions": ["开心"],
+            }],
+        }, ensure_ascii=False), encoding="utf-8")
+        config.STICKER_DIR = sticker_dir
+        library.load(force=True)
+
+        server = host_service.start_server(port=0)
+        port = int(server.server_address[1])
+        auth = {"token": token}
+
+        print("== 1. 鉴权与状态 ==")
+        code, _ = _request(port, "GET", "/host/v1/status")
+        assert code == 401, code
+        code, data = _request(port, "GET", "/host/v1/status", **auth)
+        assert code == 200 and data["ok"] and data["assistant_id"] == aid, (code, data)
+        assert data["capabilities"] and "chat" in data["capabilities"], data
+        print("  未带 token 拒绝、带 token 可读本体状态 OK")
+
+        print("== 2. 自我与共享记忆 ==")
+        code, data = _request(port, "GET", "/host/v1/self", **auth)
+        assert code == 200 and data["profile"].get("name"), (code, data)
+        code, data = _request(
+            port, "GET", "/host/v1/memories?q=" + urllib.parse.quote("主机服务测试共享记忆"), **auth
+        )
+        assert code == 200 and any(aid in x.get("text", "") for x in data["items"]), (code, data)
+        print("  self / memories 可读 OK")
+
+        print("== 3. 表情能力经功能扩展点读取 ==")
+        code, data = _request(port, "GET", "/host/v1/stickers?q=" + urllib.parse.quote("猫"), **auth)
+        assert code == 200 and data["items"], (code, data)
+        assert data["items"][0]["id"] == "host-test-cat", data
+        assert "file" not in data["items"][0], data
+        print("  stickers 检索 OK（不暴露本地路径）")
+
+        print("== 4. 本机对话调用本体 agent ==")
+
+        def fake_run(group_id, user_id, nick, text, **kwargs):
+            got.update({"group_id": group_id, "user_id": user_id, "nick": nick,
+                        "text": text, **kwargs})
+            return SimpleNamespace(text="本机测试回复", mode="chat", store_history=True)
+
+        host_service.agent.run_agent = fake_run
+        code, data = _request(
+            port, "POST", "/host/v1/chat", body={"text": "你好，小蓝鱼"}, **auth
+        )
+        assert code == 200 and data["reply"] == "本机测试回复", (code, data)
+        assert got["group_id"] == config.HOST_SCENE_ID and got["text"] == "你好，小蓝鱼", got
+        assert got["is_private"] is True and got["is_owner"] is True, got
+        assert isinstance(got["user_id"], int), got
+        print("  chat 通过固定本机场景走 run_agent OK")
+
+        print("== 5. 无 token 时不锁死本机服务，错误请求有保护 ==")
+        config.HOST_API_TOKEN = ""
+        code, data = _request(port, "GET", "/host/v1/status")
+        assert code == 200 and data["ok"], (code, data)
+        code, data = _request(port, "POST", "/host/v1/chat", body={}, **auth)
+        assert code == 400 and data.get("error") == "text_required", (code, data)
+        print("  token 可热关、缺少 text 返回 400 OK")
+    finally:
+        host_service.agent.run_agent = old_run
+        host_service.stop_server()
+        if server is not None:
+            try:
+                server.server_close()
+            except Exception:  # noqa: BLE001
+                pass
+        config.HOST_API_TOKEN = old_token
+        config.ASSISTANT_ID = old_aid
+        config.HOST_SCENE_ID = old_scene
+        config.STICKER_DIR = old_dir
+        library.load(force=True)
+        if mid is not None:
+            try:
+                shared_memory.retire_shared(int(mid), assistant_id=aid)
+            except Exception:  # noqa: BLE001
+                pass
+        tmp.cleanup()
+    print("\n自检通过。")
+
+
+if __name__ == "__main__":
+    main()
