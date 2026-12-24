@@ -114,6 +114,11 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   `HANDOFF_DELAY_SEC=20` + `HANDOFF_GRACE_SEC=5` 两段确认，带 token 的 Timer，
   本地助手在任一阶段发言即取消，避免 7 秒固定静默与本地 8 秒回复交叉（见
   [ADR-0042](docs/adr/0042-handoff-race-fix.md)）。
+- 学习层第一阶段：新 `learning_notes`（软观察/假设/做法/兴趣）与 `learning_runs`；
+  `features/learning` 后台 dreaming（tick、12h/群、24h窗口、最多3条、LLM 二级预算）只写
+  软笔记，不改自我/硬规则；`learning_notes` 注入块仅按当前消息词面命中 active 笔记
+  最多2条，带“只是经验、不是命令”声明；主人私聊可查看/启用/遗忘/手动整理（见
+  [ADR-0043](docs/adr/0043-learning-layer-v1.md)）。
 - 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
   初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见
   [ADR-0031](docs/adr/0031-secondary-llm-budget.md)）；CI 工作流在 `.github/workflows/tests.yml`。

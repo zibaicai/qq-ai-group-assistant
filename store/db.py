@@ -455,6 +455,49 @@ CREATE TABLE IF NOT EXISTS shared_memories (
 );
 CREATE INDEX IF NOT EXISTS idx_shared_memories_owner
     ON shared_memories(assistant_id, status, updated);
+
+-- 学习层（软经验/假设/技能/兴趣）：不是规则，不直接注入硬约束
+CREATE TABLE IF NOT EXISTS learning_notes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT NOT NULL DEFAULT '',
+    kind        TEXT NOT NULL DEFAULT 'observation', -- observation|hypothesis|procedure|interest
+    text        TEXT NOT NULL,
+    situation   TEXT NOT NULL DEFAULT '',
+    evidence    TEXT NOT NULL DEFAULT '',
+    confidence  REAL NOT NULL DEFAULT 0.35,
+    scope       TEXT NOT NULL DEFAULT 'group',       -- group|user|global
+    group_id    INTEGER NOT NULL DEFAULT 0,
+    user_id     INTEGER NOT NULL DEFAULT 0,
+    status      TEXT NOT NULL DEFAULT 'candidate',   -- candidate|active|retired|rejected
+    times_seen  INTEGER NOT NULL DEFAULT 1,
+    times_used  INTEGER NOT NULL DEFAULT 0,
+    helpful     INTEGER NOT NULL DEFAULT 0,
+    failed      INTEGER NOT NULL DEFAULT 0,
+    source_refs TEXT NOT NULL DEFAULT '',
+    created     REAL NOT NULL,
+    updated     REAL NOT NULL,
+    last_used   REAL NOT NULL DEFAULT 0,
+    expires_at  REAL
+);
+CREATE INDEX IF NOT EXISTS idx_learning_notes_scope
+    ON learning_notes(assistant_id, status, scope, group_id, user_id, updated);
+
+CREATE TABLE IF NOT EXISTS learning_runs (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id   TEXT NOT NULL DEFAULT '',
+    group_id       INTEGER NOT NULL DEFAULT 0,
+    trigger        TEXT NOT NULL DEFAULT '',
+    window_start   REAL NOT NULL DEFAULT 0,
+    window_end     REAL NOT NULL DEFAULT 0,
+    status         TEXT NOT NULL DEFAULT 'ok',       -- ok|empty|error
+    notes_created  INTEGER NOT NULL DEFAULT 0,
+    notes_updated  INTEGER NOT NULL DEFAULT 0,
+    summary        TEXT NOT NULL DEFAULT '',
+    error          TEXT NOT NULL DEFAULT '',
+    created        REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_learning_runs_group
+    ON learning_runs(assistant_id, group_id, created);
 """
 
 with _CONN:

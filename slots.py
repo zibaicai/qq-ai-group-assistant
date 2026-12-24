@@ -32,6 +32,7 @@ class TurnContext:
     self_block: str = ""
     recalled_history: str = ""
     scene: str = "group"
+    text: str = ""
 
     @property
     def is_private(self) -> bool:

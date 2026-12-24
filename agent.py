@@ -164,6 +164,7 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
         self_block=self_block,
         recalled_history=recalled_history,
         scene=scene.key,
+        text=text,
     )
     system = slots.render_system(ctx, total_budget=config.INJECT_CHAR_BUDGET)
     if scene.system_note:

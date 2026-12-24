@@ -12,13 +12,13 @@ def main() -> None:
 
     print("== 1. 功能模块与加载器 ==")
     feature_api.ensure_loaded()
-    from features import episodic, handoff, image_memory, stickers
-    for mod in (stickers, episodic, image_memory, handoff):
+    from features import episodic, handoff, image_memory, learning, stickers
+    for mod in (stickers, episodic, image_memory, handoff, learning):
         assert callable(getattr(mod, "register", None)), mod
     print("  ok")
 
     print("== 2. 功能开关默认项 ==")
-    for key in ("stickers", "image_memory", "diary", "milestones", "lessons", "handoff"):
+    for key in ("stickers", "image_memory", "diary", "milestones", "lessons", "handoff", "learning"):
         assert key in feature_flags.DEFAULTS, key
     print("  ok")
 
@@ -121,7 +121,9 @@ def main() -> None:
                 "docs/adr/0041-dsh-meme-sticker-import.md",
                 "docs/design/表情包素材导入与检索借鉴.md",
                 "docs/adr/0042-handoff-race-fix.md",
-                "docs/design/handoff-延迟交叉与安全兜底.md"):
+                "docs/design/handoff-延迟交叉与安全兜底.md",
+                "docs/adr/0043-learning-layer-v1.md",
+                "docs/design/学习层-软笔记与dreaming.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

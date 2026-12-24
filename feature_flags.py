@@ -30,6 +30,7 @@ DEFAULTS: dict[str, Any] = {
     "lessons": True,
     "handoff": bool(config.HANDOFF_ENABLED),
     "rule_learning": True,
+    "learning": bool(config.LEARNING_ENABLED),
     "groups": {},          # {"100000": {"lexicon": false, "stickers": false}}
     "tools": {},           # {"member_info": false}
 }

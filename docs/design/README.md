@@ -49,3 +49,4 @@
 | [本机终端适配器.md](本机终端适配器.md) | host-cli：不经过 QQ/DSH 的终端对话场景 |
 | [表情包素材导入与检索借鉴.md](表情包素材导入与检索借鉴.md) | dsh-meme 大肥鱼 24 + 猫鲸 64；去噪/use_when/标签优先 |
 | [handoff-延迟交叉与安全兜底.md](handoff-延迟交叉与安全兜底.md) | 默认关闭；20s+5s 两段确认与取消竞态 |
+| [学习层-软笔记与dreaming.md](学习层-软笔记与dreaming.md) | 软笔记/learning_runs、后台整理、按需召回、主人工具 |
