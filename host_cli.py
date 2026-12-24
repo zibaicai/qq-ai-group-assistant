@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import uuid
 
 import config
 import host_client
@@ -17,6 +18,7 @@ ADAPTER_NAME = "本机终端"
 PLATFORM = "host-cli"
 PLATFORM_CAPABILITIES = {"send_image": False, "images": False, "passive_reply": False}
 SCENES = ["local"]
+SESSION_ID = uuid.uuid4().hex
 
 
 def register() -> bool:
@@ -36,6 +38,7 @@ def chat(text: str) -> str:
     data = host_client._post_json("/host/v1/chat", {
         "text": str(text), "adapter_id": ADAPTER_ID, "adapter_name": ADAPTER_NAME,
         "platform": PLATFORM, "capabilities": PLATFORM_CAPABILITIES,
+        "session_id": SESSION_ID,
     }, float(config.HOST_DELEGATE_TIMEOUT))
     if not data.get("ok"):
         raise RuntimeError(str(data.get("error") or "chat_failed"))

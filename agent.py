@@ -28,6 +28,8 @@ class AgentReply:
     text: str
     mode: str
     store_history: bool = True
+    turn_id: str = ""
+    injection_id: str = ""
 
 # ---------- 上下文 ----------
 
@@ -105,7 +107,9 @@ def _append_summary(group_id: int, dropped: list[dict[str, Any]]) -> None:
 
 def build_messages(group_id: int, user_id: int = 0, nick: str = "",
                    mode: str = persona.MODE_TASK, text: str = "",
-                   is_private: bool = False, is_owner: bool = False) -> list[dict[str, Any]]:
+                   is_private: bool = False, is_owner: bool = False,
+                   turn_id: str = "", injection_id: str = "",
+                   scene_type: str = "", session_id: str = "") -> list[dict[str, Any]]:
     """组装上下文。注入块在 blocks.py 里注册，这里只负责取数据与装箱。"""
     scene = scenes.from_private(is_private)
     group_facts, user_facts = store.facts_for(group_id, user_id, limit=8)
@@ -165,6 +169,10 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
         recalled_history=recalled_history,
         scene=scene.key,
         text=text,
+        turn_id=turn_id,
+        injection_id=injection_id,
+        scene_type=scene_type or scene.key,
+        session_id=session_id,
     )
     system = slots.render_system(ctx, total_budget=config.INJECT_CHAR_BUDGET)
     if scene.system_note:
@@ -273,13 +281,16 @@ def _retry_reply(messages: list[dict[str, Any]], *, mode: str, base_max_tokens: 
     return None
 
 
-def run_agent(group_id: int, user_id: int, nick: str, text: str,
-              images: list[str] | None = None, *, is_private: bool = False,
-              is_owner: bool | None = None) -> AgentReply:
+def _run_agent_impl(group_id: int, user_id: int, nick: str, text: str,
+                    images: list[str] | None = None, *, is_private: bool = False,
+                    is_owner: bool | None = None, turn_id: str = "", injection_id: str = "",
+                    scene_type: str = "", session_id: str = "") -> AgentReply:
     """处理一条（或合并后的）消息，返回要发到群里的文本。"""
     images = images or []
     stored = text or (f"[图片×{len(images)}]" if images else "")
-    store.add_message(group_id, user_id, nick, "user", stored, pinned=True)
+    source_scene_type = scene_type or ("c2c" if is_private else "group")
+    store.add_message(group_id, user_id, nick, "user", stored, pinned=True,
+                      scene_type=source_scene_type)
 
     mode = persona.classify(text, has_image=bool(images))
     if is_owner is None:
@@ -289,7 +300,9 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
             is_owner = False
     scene = scenes.from_private(is_private)
     messages = build_messages(group_id, user_id, nick, mode, text,
-                              is_private=is_private, is_owner=bool(is_owner))
+                              is_private=is_private, is_owner=bool(is_owner),
+                              turn_id=turn_id, injection_id=injection_id,
+                              scene_type=scene_type or scene.key, session_id=session_id)
 
     # 有图片时，把最后一条用户消息改成多模态内容
     if images and messages and messages[-1]["role"] == "user":
@@ -407,6 +420,27 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
         reply = f"收尾阶段失败：{type(exc).__name__}: {exc}"
     reply = reply.strip()
     return AgentReply(reply or "……", mode)
+
+
+def run_agent(group_id: int, user_id: int, nick: str, text: str,
+              images: list[str] | None = None, *, is_private: bool = False,
+              is_owner: bool | None = None, scene_type: str = "",
+              session_id: str = "") -> AgentReply:
+    """Generate one reply with a turn/injection id for learning attribution."""
+    import uuid as _uuid
+    turn_id = _uuid.uuid4().hex
+    injection_id = _uuid.uuid4().hex
+    reply = _run_agent_impl(
+        group_id, user_id, nick, text, images, is_private=is_private,
+        is_owner=is_owner, turn_id=turn_id, injection_id=injection_id,
+        scene_type=scene_type, session_id=session_id,
+    )
+    try:
+        reply.turn_id = turn_id
+        reply.injection_id = injection_id
+    except Exception:  # noqa: BLE001
+        pass
+    return reply
 
 
 _PROACTIVE_HINT = {

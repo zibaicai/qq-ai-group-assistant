@@ -78,14 +78,15 @@ def decide_proposal(proposal_id: int, status: str, *, assistant_id: str | None =
 
 def add_history(assistant_id: str | None, field: str, old_value: str, new_value: str, *,
                 reason: str = "", reflection_id: int | None = None,
-                changed_by: int = 0, now: float | None = None) -> int:
+                changed_by: int = 0, now: float | None = None,
+                actor_type: str = "") -> int:
     stamp = time.time() if now is None else float(now)
     with _LOCK, _CONN:
         cur = _CONN.execute(
             "INSERT INTO assistant_self_history(assistant_id,field,old_value,new_value,"
-            "reason,reflection_id,changed_by,changed_at) VALUES (?,?,?,?,?,?,?,?)",
+            "reason,reflection_id,changed_by,changed_at,actor_type) VALUES (?,?,?,?,?,?,?,?,?)",
             (_aid(assistant_id), field, old_value, new_value, reason,
-             reflection_id, int(changed_by), stamp),
+             reflection_id, int(changed_by), stamp, str(actor_type)[:40]),
         )
     return int(cur.lastrowid)
 

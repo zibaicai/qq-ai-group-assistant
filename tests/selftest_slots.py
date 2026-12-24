@@ -84,8 +84,8 @@ def main() -> None:
     assert "当前模式：认真" in system
     print(f"  system 长度={len(system)}  OK")
 
-    print("== 7. INJECT_CHAR_BUDGET=0 时不丢块 ==")
-    assert config.INJECT_CHAR_BUDGET == 0, "默认应为不限制"
+    print("== 7. INJECT_CHAR_BUDGET 默认生效 ==")
+    assert config.INJECT_CHAR_BUDGET == 6000, "默认应有可执行的注入预算"
     print("  OK")
 
     print("\n自检通过。")

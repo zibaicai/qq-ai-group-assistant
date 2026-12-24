@@ -12,13 +12,14 @@ def _aid(assistant_id: str | None = None) -> str:
 
 
 def add_message(group_id: int, user_id: int, nick: str, role: str, content: str,
-                pinned: bool = False, assistant_id: str | None = None) -> int:
+                pinned: bool = False, assistant_id: str | None = None,
+                scene_type: str = "") -> int:
     with _LOCK, _CONN:
         cur = _CONN.execute(
-            "INSERT INTO messages(assistant_id,group_id,user_id,nick,role,content,chars,pinned,created)"
-            " VALUES (?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO messages(assistant_id,group_id,user_id,nick,role,content,chars,pinned,created,scene_type)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)",
             (_aid(assistant_id), group_id, user_id, nick, role, content, len(content),
-             int(pinned), time.time()),
+             int(pinned), time.time(), str(scene_type or "")[:20]),
         )
         return int(cur.lastrowid)
 

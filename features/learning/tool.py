@@ -1,12 +1,13 @@
 """学习层主人工具：查看/遗忘软笔记，手动触发整理。"""
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import store
 from tooling.spec import ToolContext, tool
 
-from . import dream
+from . import dream, reflection
 
 _KIND_LABEL = {
     "observation": "观察", "hypothesis": "假设",
@@ -23,7 +24,8 @@ def _line(note: dict[str, Any]) -> str:
     conf = int(round(float(note.get("confidence") or 0.0) * 100))
     text = str(note.get("text") or "").strip()
     return (f"#{note.get('id')} [{note.get('status')} · {label} · {conf}%] {text}"
-            f"（群{note.get('group_id')}，用过 {int(note.get('times_used') or 0)} 次）")
+            f"（来源 {note.get('source_scene_type') or '?'}:{note.get('source_scene_id') or '?'}，"
+            f"曝光 {int(note.get('times_used') or 0)} 次）")
 
 
 @tool(
@@ -35,7 +37,7 @@ def _line(note: dict[str, Any]) -> str:
     parameters={
         "type": "object",
         "properties": {
-            "status": {"type": "string", "enum": ["candidate", "active", "retired", "rejected"]},
+            "status": {"type": "string", "enum": ["candidate", "trial", "active", "dormant", "retired", "rejected"]},
             "kind": {"type": "string", "enum": ["observation", "hypothesis", "procedure", "interest"]},
             "limit": {"type": "integer", "description": "最多返回条数，默认 15，最多 30"},
         },
@@ -99,6 +101,128 @@ def learning_accept(args: dict[str, Any], ctx: ToolContext) -> str:
     if not store.learning_store.set_status(nid, "active"):
         return "没有这条笔记，或已经改过了。"
     return f"已启用学习笔记 #{nid}，之后会在相关话题里作为软经验参考。"
+
+
+@tool(
+    name="learning_feedback",
+    description=(
+        "仅主人私聊可用：对一条软学习笔记给出明确反馈。helpful=有用；harmful=有害/不合适；"
+        "corrected=主人纠正（记录反馈并立即将该笔记否决停用，可恢复）。这不是审批队列，"
+        "只是监护人纠错。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "note_id": {"type": "integer"},
+            "verdict": {"type": "string", "enum": ["helpful", "harmful", "corrected"]},
+            "text": {"type": "string", "description": "可选：主人纠正/理由"},
+        },
+        "required": ["note_id", "verdict"],
+    },
+    timeout=5, max_chars=400, scope=("private",),
+)
+def learning_feedback(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    try:
+        nid = int(args.get("note_id"))
+    except (TypeError, ValueError):
+        return "笔记编号不对。"
+    verdict = str(args.get("verdict") or "").strip().lower()
+    if verdict not in ("helpful", "harmful", "corrected"):
+        return "反馈类型不对。"
+    note = store.learning_store.get_note(nid)
+    if not note:
+        return "没有这条笔记。"
+    raw = str(args.get("text") or "").strip()[:500]
+    store.learning_store.record_feedback(
+        nid, verdict, actor_type="owner", actor_id=int(getattr(ctx, "user_id", 0) or 0),
+        raw_text=raw, evidence="owner_tool", now=None,
+    )
+    if verdict in ("corrected", "harmful"):
+        store.learning_store.set_status(nid, "rejected")
+        return f"已记录主人反馈，并停用学习笔记 #{nid}；记录保留，可恢复。"
+    return f"已记录：学习笔记 #{nid} 被主人认为有用。"
+
+
+@tool(
+    name="learning_summary",
+    description="仅主人私聊可用：查看学习成长摘要（各状态数量、近 7 天反馈概览、进行中的试用）。",
+    parameters={"type": "object", "properties": {}},
+    timeout=5, max_chars=1000, scope=("private",),
+)
+def learning_summary(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    s = store.learning_store.summary()
+    statuses = "，".join(f"{k}:{v}" for k, v in sorted(s["statuses"].items())) or "暂无"
+    fb = "，".join(f"{k}:{v}" for k, v in sorted(s["feedback_7d"].items())) or "暂无"
+    return (f"学习成长摘要\n状态：{statuses}\n近 7 天反馈：{fb}\n"
+            f"进行中的试用：{s['running_trials']} 条\n"
+            "默认不推送；需要纠正或查看请使用主人学习工具。")
+
+
+@tool(
+    name="learning_promote",
+    description=(
+        "仅主人私聊可用：把一条已生效的软笔记脱敏后提升为跨场景可见。"
+        "必须显式给出目标场景键列表（如 group:123456）；只批准笔记摘要，不复制证据摘录；"
+        "新接入场景不会自动包含，可随时撤销。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "note_id": {"type": "integer"},
+            "target_scene_keys": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["note_id", "target_scene_keys"],
+    },
+    timeout=5, max_chars=500, scope=("private",),
+)
+def learning_promote(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    try:
+        nid = int(args.get("note_id"))
+    except (TypeError, ValueError):
+        return "笔记编号不对。"
+    note = store.learning_store.get_note(nid)
+    if not note or note.get("status") != "active":
+        return "只有 active 的软笔记才能提升为跨场景。"
+    keys = args.get("target_scene_keys")
+    if not isinstance(keys, list) or not keys:
+        return "请给出目标场景键列表。"
+    clean = []
+    for k in keys:
+        k = str(k or "").strip()
+        if ":" in k and k not in clean:
+            clean.append(k)
+    if not clean:
+        return "目标场景键格式不对。"
+    store.learning_store.promote_visibility(nid, clean, approved_by=int(getattr(ctx, "user_id", 0) or 0))
+    return f"已把学习笔记 #{nid} 的脱敏摘要提升为跨场景可见：{', '.join(clean)}。"
+
+
+@tool(
+    name="learning_reflect_now",
+    description=(
+        "仅主人私聊可用：立即触发一次“有意反思”。只允许自行微调自我叙事/目标，"
+        "每次最多一句、同字段 7 天内最多一次；不改价值观、边界、名字、来历。"
+        "通常每周自动一次，这属于主人主动要求。"
+    ),
+    parameters={"type": "object", "properties": {}},
+    timeout=90, max_chars=500, scope=("private",),
+)
+def learning_reflect_now(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    try:
+        result = reflection.run_reflection(now=time.time())
+    except Exception as exc:  # noqa: BLE001
+        return f"这次反思没完成（{type(exc).__name__}），未改动自我。"
+    if result.get("status") == "empty":
+        return "最近没有足够的经历供有意反思，本次不改自我。"
+    return f"有意反思完成：应用了 {result.get('applied', 0)} 处自我微调（可回滚）。"
 
 
 @tool(

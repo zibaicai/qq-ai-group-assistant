@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 import agent
 import config
+import feature_api
 import host_client
 import identity
 import safety
@@ -88,6 +89,15 @@ def handle_event(ev: Any) -> None:
         if not gid:
             return
         owner = is_owner(ev, uid)
+        try:
+            feature_api.ensure_loaded()
+            feature_api.emit(
+                "learning_message", scene_type="c2c", scene_id=str(gid),
+                user_id=uid, nick=ev.nick or "", text=text, is_owner=owner,
+                now=time.time(),
+            )
+        except Exception:  # noqa: BLE001
+            pass
         _log(f"[c2c] 收到私聊 user={ev.nick or '某人'}({uid}) len={len(text)} images={len(images)}")
         with state_guard:
             pending.setdefault(gid, []).append(
@@ -137,7 +147,8 @@ def flush(group_id: int) -> None:
             return
         if result.store_history:
             try:
-                store.add_message(int(group_id), 0, "assistant", "assistant", reply)
+                store.add_message(int(group_id), 0, "assistant", "assistant", reply,
+                                  scene_type="c2c")
             except Exception:  # noqa: BLE001
                 pass
         resp = transport.current().send(group_key, reply, at_user=None, reply_to=reply_to)
@@ -150,6 +161,13 @@ def flush(group_id: int) -> None:
         if resp.get("status") == "failed":
             _log(f"[c2c] 发送失败（已重试）：{resp.get('error')}")
             return
+        try:
+            store.learning_store.confirm_turn_exposed(
+                str(getattr(result, "turn_id", "") or ""),
+                reply_id=str(getattr(result, "reply_id", "") or ""),
+            )
+        except Exception:  # noqa: BLE001
+            pass
         if _on_handled is not None:
             try:
                 _on_handled()

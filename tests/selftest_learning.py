@@ -1,4 +1,4 @@
-"""学习层第一阶段自检：软笔记 CRUD/按需召回/dream 整理/不碰自我规则/主人工具。不联网。"""
+"""学习成长 v2 自检：账本/证据/注入归因/曝光/试用/反馈/可见性/租约。不联网。"""
 from __future__ import annotations
 
 import copy
@@ -11,6 +11,7 @@ import llm
 import store
 from features.learning import block as learning_block
 from features.learning import dream as learning_dream
+from features.learning import service as learning_service
 from features.learning import tool as learning_tool
 from slots import TurnContext
 
@@ -21,9 +22,16 @@ NOW = time.time()
 
 def _clean() -> None:
     with store._LOCK, store._CONN:
+        note_ids = [int(r["id"]) for r in store._CONN.execute(
+            "SELECT id FROM learning_notes WHERE group_id=?", (GID,)).fetchall()]
+        for t, col in (("learning_links", "note_id"), ("learning_trials", "note_id"),
+                       ("learning_injections", "note_id"), ("learning_feedback", "note_id")):
+            for nid in note_ids:
+                store._CONN.execute(f"DELETE FROM {t} WHERE {col}=?", (nid,))
         store._CONN.execute("DELETE FROM learning_notes WHERE group_id=?", (GID,))
         store._CONN.execute("DELETE FROM learning_runs WHERE group_id=?", (GID,))
         store._CONN.execute("DELETE FROM group_log WHERE group_id=?", (GID,))
+        store._CONN.execute("DELETE FROM learning_leases WHERE name LIKE 'selftest:%' ")
 
 
 def main() -> None:
@@ -31,6 +39,7 @@ def main() -> None:
         "LEARNING_ENABLED", "LEARNING_DREAM_INTERVAL_SEC", "LEARNING_WINDOW_HOURS",
         "LEARNING_MAX_NOTES", "LEARNING_NOTE_ACTIVE_CONFIDENCE", "LEARNING_NOTE_TTL_DAYS",
         "LEARNING_RECALL_LIMIT", "LEARNING_MIN_MESSAGES", "LEARNING_MAX_GROUPS_PER_RUN",
+        "LEARNING_REFLECTION_INTERVAL_SEC",
     )}
     old_chat_text = llm.chat_text
     old_state = copy.deepcopy(learning_dream._state)
@@ -44,42 +53,62 @@ def main() -> None:
         config.LEARNING_RECALL_LIMIT = 2
         config.LEARNING_MIN_MESSAGES = 5
         config.LEARNING_MAX_GROUPS_PER_RUN = 1
+        config.LEARNING_REFLECTION_INTERVAL_SEC = 604800
 
-        print("== 1. 软笔记存储、去重、召回与过期 ==")
+        print("== 1. 证据链接、可见性、按需召回、过期 ==")
+        seed_ids = []
+        for i, msg in enumerate(["你刚才回答太长了", "对啊，短一点比较好", "模型对比那个评分你看过吗",
+                                 "官方参数和第三方评测别混着说", "好的我下次注意"]):
+            seed_ids.append(store.group_log_store.add(GID, UID, "小明", "user", msg, now=NOW - 100 + i))
         active_id = store.learning_store.add_note(
             kind="hypothesis", text="模型对比时，官方参数和第三方评测要分开看",
-            situation="有人问模型对比", evidence="上次把第三方评分说成官方参数",
-            confidence=0.7, scope="group", group_id=GID, status="active",
-            expires_at=NOW + 86400, now=NOW,
+            situation="有人问模型对比", evidence="官方参数和第三方评测别混着说",
+            confidence=0.7, source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="active", expires_at=NOW + 86400, now=NOW,
         )
+        assert store.learning_store.add_link(active_id, "group_log", seed_ids[3], quote="官方参数和第三方评测别混着说") is not None
+        assert store.learning_store.add_link(active_id, "group_log", 999999999) is None
         candidate_id = store.learning_store.add_note(
             kind="observation", text="这个群不喜欢长回复", situation="群聊反馈",
-            evidence="回复太长被说了", confidence=0.3, group_id=GID,
-            status="candidate", expires_at=NOW + 86400, now=NOW,
+            evidence="回复太长被说了", confidence=0.3, source_scene_type="group",
+            source_scene_id=str(GID), group_id=GID, status="candidate", expires_at=NOW + 86400, now=NOW,
         )
         assert store.learning_store.find_duplicate(GID, "模型对比时，官方参数和第三方评测要分开看") == active_id
         active_hit = store.learning_store.recall_notes(
-            GID, "帮我对比一下 DeepSeek 和 Kimi 的评测", limit=2, now=NOW
+            GID, "帮我对比一下 DeepSeek 和 Kimi 的评测", limit=2, now=NOW,
+            scene_type="group", scene_id=str(GID),
         )
         assert active_hit and active_hit[0]["id"] == active_id, active_hit
         assert all(x["id"] != candidate_id for x in active_hit)
         assert store.learning_store.recall_notes(GID, "今天天气怎么样", limit=2, now=NOW) == []
+        # source_only 不跨场景
+        assert store.learning_store.recall_notes(
+            GID, "模型对比 官方参数 第三方评测", limit=2, now=NOW,
+            scene_type="local", scene_id="-990000001",
+        ) == []
+        # 主人显式提升跨场景：只对明确目标场景可见
+        assert store.learning_store.promote_visibility(active_id, ["local:-990000001"], approved_by=UID, now=NOW)
+        assert store.learning_store.recall_notes(
+            GID, "模型对比 官方参数 第三方评测", limit=2, now=NOW,
+            scene_type="local", scene_id="-990000001",
+        )
+        assert store.learning_store.recall_notes(
+            GID, "模型对比 官方参数 第三方评测", limit=2, now=NOW,
+            scene_type="c2c", scene_id="888262",
+        ) == []
+        assert store.learning_store.revoke_cross_scene(active_id, now=NOW)
         store.learning_store.add_note(
-            kind="observation", text="这是已经过期的规则", group_id=GID,
-            status="active", expires_at=NOW - 1, now=NOW - 10,
+            kind="observation", text="这是已经过期的规则", group_id=GID, source_scene_type="group",
+            source_scene_id=str(GID), status="active", expires_at=NOW - 1, now=NOW - 10,
         )
         assert store.learning_store.expire_notes(NOW) >= 1
         statuses = {r["id"]: r["status"] for r in store.learning_store.list_notes(group_id=GID)}
         assert statuses[active_id] == "active" and statuses[candidate_id] == "candidate"
-        print("  CRUD/去重/按需召回/过期 OK")
+        print("  证据链接/去重/作用域/按目标提升/过期 OK")
 
-        print("== 2. dream 整理：mock LLM 写软笔记，不改自我/硬规则 ==")
-        for i, msg in enumerate(["你刚才回答太长了", "对啊，短一点比较好", "模型对比那个评分你看过吗",
-                                 "官方参数和第三方评测别混着说", "好的我下次注意"]):
-            store.group_log_store.add(GID, UID, "小明", "user", msg, now=NOW - 100 + i)
+        print("== 2. dream：只写 candidate，再 trial；证据与运行统计 ==")
         runs_before = store._CONN.execute(
-            "SELECT COUNT(*) c FROM learning_runs WHERE group_id=?", (GID,)
-        ).fetchone()["c"]
+            "SELECT COUNT(*) c FROM learning_runs WHERE group_id=?", (GID,)).fetchone()["c"]
         self_before = json.dumps(store.assistant_self_store.get_all(config.ASSISTANT_ID), sort_keys=True)
         rules_before = store._CONN.execute("SELECT COUNT(*) c FROM learned_rules").fetchone()["c"]
         payloads: list[dict] = []
@@ -88,73 +117,183 @@ def main() -> None:
             payloads.append(payload)
             return (json.dumps({"notes": [
                 {"kind": "hypothesis", "text": "这个群更偏好短回复，长解释容易被嫌啰嗦",
-                 "situation": "被说回答太长", "evidence": "你刚才回答太长了", "confidence": 0.72},
+                 "situation": "被说回答太长", "evidence": "你刚才回答太长了", "confidence": 0.72,
+                 "topic": "群聊长度偏好", "source_ids": [f"group_log:{seed_ids[0]}"]},
                 {"kind": "observation", "text": "群友提醒模型对比时别把第三方评分当官方参数",
                  "situation": "讨论模型评测", "evidence": "官方参数和第三方评测别混着说",
-                 "confidence": 0.31},
+                 "confidence": 0.31, "topic": "模型评测证据", "source_ids": [f"group_log:{seed_ids[3]}"]},
                 {"kind": "procedure", "text": "被嫌太长时先给一句结论，再问要不要展开",
-                 "situation": "群聊里被嫌啰嗦", "evidence": "你刚才回答太长了", "confidence": 0.62},
-            ]}, ensure_ascii=False), {})
+                 "situation": "群聊里被嫌啰嗦", "evidence": "你刚才回答太长了", "confidence": 0.62,
+                 "topic": "回答长度做法", "source_ids": [f"group_log:{seed_ids[0]}"]},
+            ]}, ensure_ascii=False), {"usage": {"total_tokens": 321}})
 
         llm.chat_text = fake_chat_text
         res = learning_dream.dream_group(GID, now=NOW + 10, trigger="manual")
-        assert res["status"] == "ok" and res["created"] == 3, res
+        assert res["status"] == "ok" and res["created"] == 3 and res.get("updated") == 0, res
         notes = store.learning_store.list_notes(group_id=GID, limit=30)
-        made = [n for n in notes if n["source_refs"].find("trigger:manual") >= 0]
+        made = [n for n in notes if "trigger:manual" in (n["source_refs"] or "")]
         assert len(made) == 3, made
         assert {n["kind"] for n in made} == {"hypothesis", "observation", "procedure"}
-        active = [n for n in made if n["status"] == "active"]
-        cand = [n for n in made if n["status"] == "candidate"]
-        assert len(active) == 2 and len(cand) == 1, (active, cand)
-        assert all(n["expires_at"] and n["expires_at"] > NOW for n in made)
-        assert all(n["confidence"] > 0 for n in made)
+        assert all(n["status"] == "trial" for n in made), [(n["id"], n["status"]) for n in made]
+        assert all(n["visibility"] == "source_only" and n["batch_id"] for n in made)
+        assert all(store.learning_store.list_links(n["id"]) for n in made), "dream 笔记必须带有效证据链接"
+        assert all(n["topic_key"] for n in made)
+        last_run = store._CONN.execute(
+            "SELECT * FROM learning_runs WHERE group_id=? ORDER BY id DESC LIMIT 1", (GID,)
+        ).fetchone()
+        assert last_run["model_calls"] == 1 and last_run["tokens_used"] == 321
+        assert last_run["trials_started"] == 3 and last_run["notes_touched"] == 3
         assert payloads and "近期群聊" in payloads[0]["messages"][1]["content"]
         after_self = json.dumps(store.assistant_self_store.get_all(config.ASSISTANT_ID), sort_keys=True)
         rules_after = store._CONN.execute("SELECT COUNT(*) c FROM learned_rules").fetchone()["c"]
         assert after_self == self_before and rules_after == rules_before, "dream 不应修改自我或硬规则"
-        runs_after = store._CONN.execute(
-            "SELECT COUNT(*) c FROM learning_runs WHERE group_id=?", (GID,)
-        ).fetchone()["c"]
-        assert runs_after == runs_before + 1
-        print("  dream：3 条、2 active/1 candidate、运行记录、未改 self/rules OK")
+        print("  candidate→trial、链接/批次/主题、运行统计、不改 self/rules OK")
 
-        print("== 3. 重复整理幂等：只补充不重复新增 ==")
+        print("== 3. 重复整理幂等 + rejected 不复活 ==")
         res2 = learning_dream.dream_group(GID, now=NOW + 20, trigger="manual")
         assert res2["status"] == "ok" and res2["created"] == 0 and res2["updated"] == 3, res2
-        latest = store._CONN.execute(
-            "SELECT * FROM learning_runs WHERE group_id=? ORDER BY id DESC LIMIT 1", (GID,)
-        ).fetchone()
-        assert latest["notes_updated"] == 3 and latest["notes_created"] == 0
-        print("  去重后 created=0 updated=3 OK")
+        trial_hyp = next(n for n in made if n["kind"] == "hypothesis")
+        assert store.learning_store.set_status(trial_hyp["id"], "rejected", now=NOW + 25)
+        before_ids = {n["id"] for n in store.learning_store.list_notes(group_id=GID, limit=50)}
+        res3 = learning_dream.dream_group(GID, now=NOW + 30, trigger="manual")
+        assert res3["created"] == 0 and res3["updated"] == 3, res3
+        after_ids = {n["id"] for n in store.learning_store.list_notes(group_id=GID, limit=50)}
+        assert before_ids == after_ids and store.learning_store.get_note(trial_hyp["id"])["status"] == "rejected"
+        print("  去重不改写、rejected 禁入保留 OK")
 
-        print("== 4. 按需召回块与主人查看/遗忘工具 ==")
-        ctx = TurnContext(group_id=GID, user_id=UID, text="你刚才回答太长了，帮我改短一点", now=NOW + 30)
-        rendered = learning_block.render_block(ctx)
-        assert rendered and "软经验" in rendered and "长解释" in rendered, rendered
-        assert "软经验" not in (learning_block.render_block(
-            TurnContext(group_id=GID, user_id=UID, text="今天天气不错", now=NOW + 30)
-        ) or "")
-        owner = SimpleNamespace(is_owner=True, group_id=GID, user_id=UID)
-        listed = learning_tool.learning_notes.handler({"limit": 20}, owner)
-        assert "软学习笔记" in listed and "这个群更偏好短回复" in listed, listed
-        forgot_id = active[0]["id"]
-        # 候选 → 主人启用 → active
-        accepted = learning_tool.learning_accept.handler(
-            {"note_id": cand[0]["id"]}, owner
+        print("== 4. 注入记录 pending→shown 与 5 曝光/3 上下文 trial→active ==")
+        trial_proc = next(n for n in made if n["kind"] == "procedure")
+        base = NOW + 1000
+        for i in range(5):
+            ts = base + (0, 3600, 86400, 86400 + 3600, 2 * 86400)[i]
+            ctx = TurnContext(group_id=GID, user_id=UID, text=trial_proc["text"],
+                              now=ts, turn_id=f"t-{i}", injection_id=f"inj-{i}",
+                              scene_type="group", session_id=f"s-{i}" if i < 2 else "")
+            rendered = learning_block.render_block(ctx)
+            assert rendered and "试行" in rendered and "%" not in rendered, rendered
+            rows = store._CONN.execute(
+                "SELECT * FROM learning_injections WHERE turn_id=?", (f"t-{i}",)).fetchall()
+            assert rows and all(r["status"] == "pending" for r in rows), [dict(r) for r in rows]
+            assert store.learning_store.confirm_turn_exposed(f"t-{i}", reply_id=f"r-{i}", now=ts) >= 1
+            assert store.learning_store.confirm_turn_exposed(f"t-{i}", reply_id=f"r-{i}", now=ts) == 0
+        trial_rows = store.learning_store.list_trials(note_id=trial_proc["id"], state="running")
+        stats = store.learning_store.injection_stats(trial_proc["id"], since=trial_rows[0]["started_at"])
+        assert stats["exposures"] == 5 and stats["contexts"] >= 3, stats
+        result = store.learning_store.refresh_trials(now=base + 2 * 86400 + 10)
+        assert result["succeeded"] >= 1, result
+        assert store.learning_store.get_note(trial_proc["id"])["status"] == "active"
+        assert store.learning_store.list_trials(note_id=trial_proc["id"], state="succeeded")
+        print("  曝光仅发送成功确认后累计、trial 升级 active OK")
+
+        print("== 5. 反馈归因：两条注入，主人只纠正指定一条 ==")
+        second_id = store.learning_store.add_note(
+            kind="procedure", text="回答太长时可以先给一句结论，再问要不要展开",
+            situation="群聊回答太长", evidence="你刚才回答太长了", confidence=0.6,
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="active", expires_at=NOW + 30 * 86400, now=NOW + 2000,
         )
-        assert "已启用" in accepted, accepted
-        assert next(n for n in store.learning_store.list_notes(
-            group_id=GID, status="active", limit=20
-        ) if n["id"] == cand[0]["id"])
-        said = learning_tool.learning_forget.handler({"note_id": forgot_id}, owner)
-        assert "标记为不用" in said
-        assert store.learning_store.list_notes(group_id=GID, status="rejected", limit=5)
-        assert all(x["id"] != forgot_id for x in store.learning_store.recall_notes(
-            GID, "被说回答太长，长解释", limit=5, now=NOW + 40
-        ))
-        denied = learning_tool.learning_notes.handler({}, SimpleNamespace(is_owner=False))
-        assert "只有主人" in denied
-        print("  召回块/查看/遗忘/owner 权限 OK")
+        assert store.learning_store.add_link(second_id, "group_log", seed_ids[0], quote="你刚才回答太长了")
+        assert store.learning_store.add_link(trial_proc["id"], "group_log", seed_ids[0], quote="你刚才回答太长了")
+        ctx = TurnContext(group_id=GID, user_id=UID, text="回答太长时先给结论，长解释短一点",
+                          now=base + 3 * 86400, turn_id="t-owner", injection_id="inj-owner",
+                          scene_type="group")
+        rendered = learning_block.render_block(ctx)
+        assert rendered
+        store.learning_store.confirm_turn_exposed("t-owner", reply_id="r-owner", now=base + 3 * 86400)
+        owner = SimpleNamespace(is_owner=True, user_id=UID, group_id=GID)
+        said = learning_tool.learning_feedback.handler(
+            {"note_id": second_id, "verdict": "corrected", "text": "这个做法不合适"}, owner
+        )
+        assert "停用" in said, said
+        assert store.learning_store.get_note(second_id)["status"] == "rejected"
+        assert store.learning_store.get_note(trial_proc["id"])["status"] == "active"
+        assert store.learning_store.list_feedback(note_id=second_id)
+        assert all(x["id"] != second_id for x in store.learning_store.recall_notes(
+            GID, "回答太长时先给结论", limit=5, now=base + 3 * 86400, scene_type="group",
+            scene_id=str(GID)))
+        # 自然语言主人纠正走同一归因链
+        learning_service.handle_message(scene_type="group", scene_id=GID, user_id=UID,
+                                        text="另外，你刚才说得不对", is_owner=True, now=base + 3 * 86400 + 20)
+        assert store.learning_store.list_feedback(note_id=trial_proc["id"])
+        assert store.learning_store.get_note(trial_proc["id"])["status"] == "rejected"
+        assert "只有主人" in learning_tool.learning_notes.handler({}, SimpleNamespace(is_owner=False))
+        print("  指定条目反馈/立即停用/自然语言主人纠正/owner 权限 OK")
+
+        print("== 6. 跨场景可见性隐私 ==")
+        assert store.learning_store.recall_notes(
+            GID, "回答太长时先给结论", limit=2, now=base + 4 * 86400,
+            scene_type="local", scene_id="-990000001",
+        ) == []
+        assert store.learning_store.recall_notes(
+            GID, "回答太长时先给结论", limit=2, now=base + 4 * 86400,
+            scene_type="c2c", scene_id="777777",
+        ) == []
+        print("  source_only 不外泄到 local/c2c OK")
+
+        print("== 7. 调度租约与摘要 ==")
+        assert store.learning_store.acquire_lease("selftest:lease", "a", ttl=30, now=NOW) is True
+        assert store.learning_store.acquire_lease("selftest:lease", "b", ttl=30, now=NOW) is False
+        assert store.learning_store.acquire_lease("selftest:lease", "b", ttl=30, now=NOW + 31) is True
+        store.learning_store.release_lease("selftest:lease", "b")
+        assert "进行中的试用" in learning_tool.learning_summary.handler({}, owner)
+        print("  租约互斥/过期接管/摘要 OK")
+
+        print("== 8. 链接失联不降级但不再提供可升级证据 ==")
+        doomed_msg = store.group_log_store.add(GID, UID, "小明", "user", "这是即将清理的证据", now=NOW + 5000)
+        doomed_note = store.learning_store.add_note(
+            kind="observation", text="这是用来测试链接失联的笔记", source_scene_type="group",
+            source_scene_id=str(GID), group_id=GID, status="active", now=NOW + 5000,
+        )
+        assert store.learning_store.add_link(doomed_note, "group_log", doomed_msg, quote="这是即将清理的证据")
+        with store._LOCK, store._CONN:
+            store._CONN.execute("DELETE FROM group_log WHERE id=?", (doomed_msg,))
+        store.learning_store.refresh_links(now=NOW + 5001)
+        assert store.learning_store.get_note(doomed_note)["status"] == "active"
+        assert not store.learning_store.has_available_link(doomed_note)
+        print("  source_unavailable 标记且状态不自动降级 OK")
+
+        print("== 9. 群友弱反馈需两个不同用户；自我反思幅度限制 ==")
+        mnote = store.learning_store.add_note(
+            kind="observation", text="这条用来测试两名群友反馈的试行经验",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="candidate", now=NOW + 6000,
+        )
+        assert store.learning_store.add_link(mnote, "group_log", seed_ids[0], quote="你刚才回答太长了")
+        assert store.learning_store.start_trial(mnote, now=NOW + 6000)
+        ctxm = TurnContext(group_id=GID, user_id=UID, text="这条用来测试两名群友反馈的试行经验",
+                           now=NOW + 6010, turn_id="t-members", injection_id="inj-members",
+                           scene_type="group")
+        assert learning_block.render_block(ctxm)
+        store.learning_store.confirm_turn_exposed("t-members", reply_id="r-members", now=NOW + 6010)
+        assert learning_service.handle_message(scene_type="group", scene_id=GID, user_id=101,
+                                               text="你刚才说得不对", is_owner=False, now=NOW + 6020)
+        assert learning_service.handle_message(scene_type="group", scene_id=GID, user_id=101,
+                                               text="你刚才说得不对", is_owner=False, now=NOW + 6021)
+        store.learning_store.refresh_trials(now=NOW + 6022)
+        assert store.learning_store.get_note(mnote)["status"] == "trial"
+        assert learning_service.handle_message(scene_type="group", scene_id=GID, user_id=102,
+                                               text="你刚才说得不对", is_owner=False, now=NOW + 6023)
+        store.learning_store.refresh_trials(now=NOW + 6024)
+        assert store.learning_store.get_note(mnote)["status"] == "retired"
+        assert store.learning_store.list_trials(note_id=mnote, state="failed")
+        from features.learning import reflection as learning_reflection
+        assert learning_reflection._bounded_change("我是小蓝鱼。我会慢慢学。", "我是小蓝鱼。我会认真学。")
+        assert not learning_reflection._bounded_change("我是小蓝鱼。我会慢慢学。", "我变了。我变了。")
+        print("  两用户阈值/负反馈退役/反思幅度检查 OK")
+
+        print("== 10. 无曝光 trial：14 天延长到 30 天，仍不足则退役 ==")
+        low = store.learning_store.add_note(
+            kind="observation", text="这条笔记用于测试无曝光到期延长",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="candidate", now=NOW + 7000,
+        )
+        assert store.learning_store.add_link(low, "group_log", seed_ids[0], quote="你刚才回答太长了")
+        assert store.learning_store.start_trial(low, now=NOW + 7000)
+        ext = store.learning_store.refresh_trials(now=NOW + 7000 + 15 * 86400)
+        assert ext["extended"] >= 1 and store.learning_store.get_note(low)["status"] == "trial", ext
+        ret = store.learning_store.refresh_trials(now=NOW + 7000 + 31 * 86400)
+        assert ret["closed"] >= 1 and store.learning_store.get_note(low)["status"] == "retired", ret
+        print("  14→30 天延长、仍不足退役 OK")
     finally:
         llm.chat_text = old_chat_text
         learning_dream._state.clear()

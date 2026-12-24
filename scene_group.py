@@ -189,6 +189,7 @@ def flush(group_id: int) -> None:
             )
             outcome = feature_api.process_reply(reply_ctx, result.text)
             reply_id = ""
+        turn_id = str(getattr(result, "turn_id", "") or "")
         reply, banned = safety.sanitize_reply(outcome.text)
         if banned:
             _log(f"回复含禁用称谓已清理: {banned}")
@@ -196,7 +197,8 @@ def flush(group_id: int) -> None:
                         ("[表情]" if outcome.actions else "")).strip()
         if result.store_history and history_text:
             try:
-                store.add_message(int(group_id), 0, "assistant", "assistant", history_text)
+                store.add_message(int(group_id), 0, "assistant", "assistant", history_text,
+                                  scene_type="group")
             except Exception:  # noqa: BLE001
                 pass
         at = at_target
@@ -211,6 +213,10 @@ def flush(group_id: int) -> None:
                 _log(f"发送失败（已重试）：{resp.get('error')}")
             else:
                 text_sent = True
+                try:
+                    store.learning_store.confirm_turn_exposed(turn_id, reply_id=reply_id)
+                except Exception:  # noqa: BLE001
+                    pass
                 _notify_handled()
                 try:
                     store.group_log_store.add(int(group_id), 0, "assistant", "assistant", reply)
@@ -361,6 +367,14 @@ def handle_event(ev: Any, raw_event: dict[str, Any]) -> None:
             source_id=log_id or None, log_id=log_id,
             lexicon_found=found, now=time.time(), event=ev,
         )
+        try:
+            feature_api.emit(
+                "learning_message", scene_type="group", scene_id=str(group_id),
+                user_id=user_id, nick=nick, text=text,
+                is_owner=store.address_store.is_owner_uid(user_id), now=time.time(),
+            )
+        except Exception:  # noqa: BLE001
+            pass
 
         if direct_name:
             key = (group_id, user_id)

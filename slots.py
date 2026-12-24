@@ -33,6 +33,10 @@ class TurnContext:
     recalled_history: str = ""
     scene: str = "group"
     text: str = ""
+    turn_id: str = ""
+    injection_id: str = ""
+    scene_type: str = ""
+    session_id: str = ""
 
     @property
     def is_private(self) -> bool:

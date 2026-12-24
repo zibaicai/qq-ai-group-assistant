@@ -498,10 +498,163 @@ CREATE TABLE IF NOT EXISTS learning_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_learning_runs_group
     ON learning_runs(assistant_id, group_id, created);
+
+-- 学习成长 v2：证据链接、试用、反馈、注入归因、技能明细、调度租约
+CREATE TABLE IF NOT EXISTS learning_links (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id    TEXT NOT NULL DEFAULT '',
+    note_id         INTEGER NOT NULL,
+    target_type     TEXT NOT NULL,
+    target_id       TEXT NOT NULL,
+    relation        TEXT NOT NULL DEFAULT 'supports',
+    quote           TEXT NOT NULL DEFAULT '',
+    quote_hash      TEXT NOT NULL DEFAULT '',
+    source_available INTEGER NOT NULL DEFAULT 1,
+    source_checked_at REAL NOT NULL DEFAULT 0,
+    created         REAL NOT NULL,
+    UNIQUE(note_id, target_type, target_id, relation)
+);
+CREATE INDEX IF NOT EXISTS idx_learning_links_note
+    ON learning_links(assistant_id, note_id, source_available);
+
+CREATE TABLE IF NOT EXISTS learning_trials (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id  TEXT NOT NULL DEFAULT '',
+    note_id       INTEGER NOT NULL,
+    scene_key     TEXT NOT NULL DEFAULT '',
+    source_scene_type TEXT NOT NULL DEFAULT '',
+    source_scene_id   TEXT NOT NULL DEFAULT '',
+    session_id    TEXT NOT NULL DEFAULT '',
+    criteria      TEXT NOT NULL DEFAULT '',
+    state         TEXT NOT NULL DEFAULT 'running',
+    started_at    REAL NOT NULL,
+    expires_at    REAL NOT NULL,
+    extended      INTEGER NOT NULL DEFAULT 0,
+    outcome       TEXT NOT NULL DEFAULT '',
+    evidence      TEXT NOT NULL DEFAULT '',
+    closed_at     REAL NOT NULL DEFAULT 0,
+    created       REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_learning_trials_note
+    ON learning_trials(assistant_id, note_id, state);
+
+CREATE TABLE IF NOT EXISTS learning_feedback (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT NOT NULL DEFAULT '',
+    note_id     INTEGER NOT NULL DEFAULT 0,
+    trial_id    INTEGER NOT NULL DEFAULT 0,
+    reply_id    TEXT NOT NULL DEFAULT '',
+    turn_id     TEXT NOT NULL DEFAULT '',
+    scene_key   TEXT NOT NULL DEFAULT '',
+    actor_type  TEXT NOT NULL DEFAULT '',
+    actor_id    INTEGER NOT NULL DEFAULT 0,
+    verdict     TEXT NOT NULL DEFAULT 'neutral',
+    raw_text    TEXT NOT NULL DEFAULT '',
+    weight      REAL NOT NULL DEFAULT 0,
+    evidence    TEXT NOT NULL DEFAULT '',
+    created     REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_learning_feedback_note
+    ON learning_feedback(assistant_id, note_id, created);
+
+CREATE TABLE IF NOT EXISTS learning_injections (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT NOT NULL DEFAULT '',
+    injection_id TEXT NOT NULL,
+    turn_id     TEXT NOT NULL,
+    reply_id    TEXT NOT NULL DEFAULT '',
+    note_id     INTEGER NOT NULL,
+    scene_key   TEXT NOT NULL DEFAULT '',
+    scene_type  TEXT NOT NULL DEFAULT '',
+    session_id  TEXT NOT NULL DEFAULT '',
+    rendered_hash TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'pending',
+    created     REAL NOT NULL,
+    shown_at    REAL NOT NULL DEFAULT 0,
+    UNIQUE(injection_id, note_id)
+);
+CREATE INDEX IF NOT EXISTS idx_learning_injections_turn
+    ON learning_injections(assistant_id, turn_id, status);
+
+CREATE TABLE IF NOT EXISTS learning_skills (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id  TEXT NOT NULL DEFAULT '',
+    note_id       INTEGER NOT NULL UNIQUE,
+    when_to_use   TEXT NOT NULL DEFAULT '',
+    steps_json    TEXT NOT NULL DEFAULT '[]',
+    required_tools TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL DEFAULT 'draft',
+    version       INTEGER NOT NULL DEFAULT 1,
+    created       REAL NOT NULL,
+    updated       REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS learning_leases (
+    name        TEXT PRIMARY KEY,
+    owner       TEXT NOT NULL,
+    expires_at  REAL NOT NULL
+);
 """
 
 with _CONN:
     _CONN.executescript(_SCHEMA)
+
+# 学习成长 v2 的旧库迁移：只加列，不改写历史行。
+_ln_cols = {r["name"] for r in _CONN.execute("PRAGMA table_info(learning_notes)").fetchall()}
+for _col, _ddl in (
+    ("topic_key", "TEXT NOT NULL DEFAULT ''"),
+    ("batch_id", "TEXT NOT NULL DEFAULT ''"),
+    ("writer_type", "TEXT NOT NULL DEFAULT ''"),
+    ("visibility", "TEXT NOT NULL DEFAULT 'source_only'"),
+    ("source_scene_type", "TEXT NOT NULL DEFAULT ''"),
+    ("source_scene_id", "TEXT NOT NULL DEFAULT ''"),
+    ("source_user_id", "INTEGER NOT NULL DEFAULT 0"),
+    ("dormant_until", "REAL"),
+    ("corrected", "INTEGER NOT NULL DEFAULT 0"),
+    ("approved_scene_keys", "TEXT NOT NULL DEFAULT ''"),
+    ("approved_by", "INTEGER NOT NULL DEFAULT 0"),
+    ("approved_at", "REAL"),
+):
+    if _col not in _ln_cols:
+        with _LOCK, _CONN:
+            _CONN.execute(f"ALTER TABLE learning_notes ADD COLUMN {_col} {_ddl}")
+with _LOCK, _CONN:
+    _CONN.execute(
+        "UPDATE learning_notes SET source_scene_type=CASE WHEN scope='user' THEN 'c2c' ELSE 'group' END,"
+        " source_scene_id=CAST(group_id AS TEXT) WHERE source_scene_type=''"
+    )
+    # v2 要求证据可追溯：旧 stage1 无链接的 active 先降回候选，不删除、不自动继续注入。
+    _CONN.execute(
+        "UPDATE learning_notes SET status='candidate', writer_type='legacy_unlinked'"
+        " WHERE writer_type='' AND status='active'"
+        " AND NOT EXISTS (SELECT 1 FROM learning_links l WHERE l.note_id=learning_notes.id"
+        "                 AND l.source_available=1)"
+    )
+_lr_cols = {r["name"] for r in _CONN.execute("PRAGMA table_info(learning_runs)").fetchall()}
+for _col, _ddl in (
+    ("sources", "TEXT NOT NULL DEFAULT ''"),
+    ("model_calls", "INTEGER NOT NULL DEFAULT 0"),
+    ("tokens_used", "INTEGER NOT NULL DEFAULT 0"),
+    ("duration_ms", "INTEGER NOT NULL DEFAULT 0"),
+    ("notes_touched", "INTEGER NOT NULL DEFAULT 0"),
+    ("trials_started", "INTEGER NOT NULL DEFAULT 0"),
+    ("trials_closed", "INTEGER NOT NULL DEFAULT 0"),
+):
+    if _col not in _lr_cols:
+        with _LOCK, _CONN:
+            _CONN.execute(f"ALTER TABLE learning_runs ADD COLUMN {_col} {_ddl}")
+_lt_cols = {r["name"] for r in _CONN.execute("PRAGMA table_info(learning_trials)").fetchall()}
+if "extended" not in _lt_cols:
+    with _LOCK, _CONN:
+        _CONN.execute("ALTER TABLE learning_trials ADD COLUMN extended INTEGER NOT NULL DEFAULT 0")
+_sh_cols = {r["name"] for r in _CONN.execute("PRAGMA table_info(assistant_self_history)").fetchall()}
+if "actor_type" not in _sh_cols:
+    with _LOCK, _CONN:
+        _CONN.execute("ALTER TABLE assistant_self_history ADD COLUMN actor_type TEXT NOT NULL DEFAULT ''")
+_msg_cols = {r["name"] for r in _CONN.execute("PRAGMA table_info(messages)").fetchall()}
+if "scene_type" not in _msg_cols:
+    with _LOCK, _CONN:
+        _CONN.execute("ALTER TABLE messages ADD COLUMN scene_type TEXT NOT NULL DEFAULT ''")
 
 # 旧库迁移：facts 表补 user_id 列（新库已含该列）
 _cols = [r["name"] for r in _CONN.execute("PRAGMA table_info(facts)").fetchall()]

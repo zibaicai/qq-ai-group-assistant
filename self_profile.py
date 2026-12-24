@@ -60,7 +60,7 @@ def load(assistant_id: str | None = None) -> dict[str, str]:
 
 def save_value(key: str, value: str, assistant_id: str | None = None, *,
                reason: str = "", reflection_id: int | None = None,
-               changed_by: int = 0) -> bool:
+               changed_by: int = 0, actor_type: str = "") -> bool:
     """保存一项自我认识并记录历史；仅允许 DEFAULTS 中的键。空字符串表示有意留空。"""
     if key not in DEFAULTS:
         return False
@@ -75,7 +75,7 @@ def save_value(key: str, value: str, assistant_id: str | None = None, *,
             try:
                 store.self_reflection_store.add_history(
                     aid, key, old_value, text, reason=reason,
-                    reflection_id=reflection_id, changed_by=changed_by,
+                    reflection_id=reflection_id, changed_by=changed_by, actor_type=actor_type,
                 )
             except Exception as exc:  # noqa: BLE001
                 print(f"[self] history failed: {type(exc).__name__}", flush=True)

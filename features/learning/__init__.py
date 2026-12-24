@@ -3,19 +3,26 @@ from __future__ import annotations
 
 import feature_api
 
-from . import block, dream, tool
+from . import block, dream, reflection, service, tool
 
 
-def _on_tick(**_kw) -> None:
-    dream.maybe_dream_async()
+def _on_learning_tick(**_kw) -> None:
+    service.run_learning_tick()
+
+
+def _on_learning_message(**kw) -> None:
+    service.handle_message(**kw)
 
 
 def register() -> None:
     feature_api.register_block(
         "learning_notes", order=33, budget=0, required=False,
-        render=block.render_block, feature="learning", scenes=("group",),
+        render=block.render_block, feature="learning", scenes=("group", "c2c"),
     )
-    feature_api.register_hook("tick", _on_tick, feature="learning", priority=60)
+    # 学习调度由 host_service 的 learning_tick 驱动；main 的 tick 不再跑学习 dream。
+    feature_api.register_hook("learning_tick", _on_learning_tick, feature="learning", priority=60)
+    feature_api.register_hook("learning_message", _on_learning_message, feature="learning", priority=60)
     for spec in (tool.learning_notes, tool.learning_forget, tool.learning_accept,
-                 tool.learning_dream_now):
+                 tool.learning_feedback, tool.learning_summary, tool.learning_promote,
+                 tool.learning_reflect_now, tool.learning_dream_now):
         feature_api.register_tool(spec, feature="learning")

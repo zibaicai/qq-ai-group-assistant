@@ -9,7 +9,10 @@ Endpoints:
   GET  /host/v1/memories?q=&limit=
   GET  /host/v1/stickers?q=&limit=
   GET  /host/v1/scenes
+  GET  /host/v1/learning/summary
+  GET  /host/v1/learning/notes?status=&limit=
   POST /host/v1/chat   {"text": "..."}
+  POST /host/v1/learning/feedback  {"note_id": ..., "verdict": "helpful|harmful|corrected"}（写需 HOST_API_TOKEN）
   POST /host/v1/scene/reply  {"scene":"group|c2c", ...}
   POST /host/v1/scene/ack    {"reply_id": "...", "sent_action_ids": [...]}
   POST /host/v1/scene/register {"adapter_id":"...", "name": "...", ...}
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import atexit
 import hmac
+import inspect
 import json
 import os
 import signal
@@ -37,6 +41,7 @@ import config
 import feature_api
 import memory_recall
 import self_profile
+import store
 
 BASE = "/host/v1/"
 BODY_MAX = 32_768
@@ -107,16 +112,17 @@ def _scene_list() -> list[dict[str, Any]]:
 def _run_agent(group_id: int, user_id: int, nick: str, text: str,
                images: list[str] | None = None, *, is_private: bool,
                is_owner: bool | None, platform: str = "host",
-               capabilities: dict[str, Any] | None = None):
+               capabilities: dict[str, Any] | None = None,
+               scene_type: str = "", session_id: str = ""):
     """串行调用核心 agent，并临时装载发起场景的 caps（发图能力/格式）。"""
     with _agent_lock:
         old_platform = caps.platform()
         old_caps = caps.capabilities()
         try:
             caps.set_platform(str(platform or "host"), dict(capabilities or {}))
-            return agent.run_agent(
-                group_id, user_id, nick, text, images,
-                is_private=is_private, is_owner=is_owner,
+            return _call_agent(
+                group_id, user_id, nick, text, images, is_private=is_private,
+                is_owner=is_owner, scene_type=scene_type, session_id=session_id,
             )
         finally:
             caps.set_platform(old_platform, old_caps)
@@ -149,6 +155,28 @@ def _register_actions(actions: list[Any]) -> tuple[str, list[dict[str, Any]]]:
     return reply_id, payload
 
 
+def _call_agent(group_id: int, user_id: int, nick: str, text: str,
+                images: list[str] | None = None, *, is_private: bool = False,
+                is_owner: bool | None = None, scene_type: str = "",
+                session_id: str = ""):
+    """Call agent.run_agent, staying compatible with older test/back-end fakes."""
+    try:
+        params = inspect.signature(agent.run_agent).parameters
+        supports = "scene_type" in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+    except (TypeError, ValueError):
+        supports = False
+    if supports:
+        return agent.run_agent(
+            group_id, user_id, nick, text, images, is_private=is_private,
+            is_owner=is_owner, scene_type=scene_type, session_id=session_id,
+        )
+    return agent.run_agent(
+        group_id, user_id, nick, text, images, is_private=is_private, is_owner=is_owner,
+    )
+
+
 def _run_scene_reply(scene: str, group_id: int, user_id: int, nick: str,
                      text: str, images: list[str], *, is_private: bool,
                      is_owner: bool | None, platform: str,
@@ -160,9 +188,10 @@ def _run_scene_reply(scene: str, group_id: int, user_id: int, nick: str,
         old_caps = caps.capabilities()
         try:
             caps.set_platform(str(platform or "host"), dict(capabilities or {}))
-            result = agent.run_agent(
+            result = _call_agent(
                 group_id, user_id, nick, text, images,
                 is_private=is_private, is_owner=is_owner,
+                scene_type=("group" if scene == "group" else "c2c"), session_id="",
             )
             if scene == "group":
                 feature_api.ensure_loaded()
@@ -176,12 +205,16 @@ def _run_scene_reply(scene: str, group_id: int, user_id: int, nick: str,
                     "text": str(outcome.text or ""),
                     "history_text": str(outcome.history_text or ""),
                     "actions": actions, "reply_id": reply_id,
+                    "turn_id": str(getattr(result, "turn_id", "") or ""),
+                    "injection_id": str(getattr(result, "injection_id", "") or ""),
                     "mode": str(result.mode or ""),
                     "store_history": bool(getattr(result, "store_history", True)),
                 }
             return {
                 "text": str(result.text or ""), "history_text": "",
                 "actions": [], "reply_id": "",
+                "turn_id": str(getattr(result, "turn_id", "") or ""),
+                "injection_id": str(getattr(result, "injection_id", "") or ""),
                 "mode": str(result.mode or ""),
                 "store_history": bool(getattr(result, "store_history", True)),
             }
@@ -272,6 +305,22 @@ class HostHandler(BaseHTTPRequestHandler):
                     "tags": str(hit.get("tags") or ""),
                 } for hit in hits]
                 self._send(200, {"ok": True, "items": items})
+            elif path == BASE + "learning/summary":
+                self._send(200, {"ok": True, "summary": store.learning_store.summary()})
+            elif path == BASE + "learning/notes":
+                status = (params.get("status") or [""])[0].strip() or None
+                limit = _int_value(params, "limit", 30, 1, 100)
+                rows = store.learning_store.list_notes(status=status, limit=limit)
+                items = [{
+                    "id": r.get("id"), "status": r.get("status"), "kind": r.get("kind"),
+                    "text": r.get("text"), "confidence": r.get("confidence"),
+                    "visibility": r.get("visibility"),
+                    "source_scene_type": r.get("source_scene_type"),
+                    "source_scene_id": r.get("source_scene_id"),
+                    "times_used": r.get("times_used"), "helpful": r.get("helpful"),
+                    "failed": r.get("failed"), "updated": r.get("updated"),
+                } for r in rows]
+                self._send(200, {"ok": True, "items": items})
             elif path == BASE + "stickers":
                 q = (params.get("q") or [""])[0].strip()
                 limit = _int_value(params, "limit", 8, 1, 20)
@@ -290,7 +339,7 @@ class HostHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/")
         if path not in (BASE + "chat", BASE + "scene/reply", BASE + "scene/ack",
-                        BASE + "scene/register"):
+                        BASE + "scene/register", BASE + "learning/feedback"):
             self._send(404, {"ok": False, "error": "not_found"})
             return
         if self._deny_unauthorized():
@@ -322,6 +371,9 @@ class HostHandler(BaseHTTPRequestHandler):
         if path == BASE + "scene/register":
             self._handle_scene_register(body)
             return
+        if path == BASE + "learning/feedback":
+            self._handle_learning_feedback(body)
+            return
         text = str(body.get("text") or "").strip()
         if not text:
             self._send(400, {"ok": False, "error": "text_required"})
@@ -341,20 +393,73 @@ class HostHandler(BaseHTTPRequestHandler):
         )
         try:
             # 本机 API 是主人自己的本地入口；场景固定为本机独立 scene_id。
+            try:
+                feature_api.emit(
+                    "learning_message", scene_type="local",
+                    scene_id=str(config.HOST_SCENE_ID), user_id=_owner_id(), nick=nick,
+                    text=text, is_owner=True, now=time.time(),
+                )
+            except Exception:  # noqa: BLE001
+                pass
             reply = _run_agent(
                 config.HOST_SCENE_ID, _owner_id(), nick, text,
                 is_private=True, is_owner=True, platform="host", capabilities={},
+                scene_type="local", session_id=str(body.get("session_id") or "")[:120],
             )
+            reply_id = uuid.uuid4().hex
             self._send(200, {
                 "ok": True,
                 "reply": str(getattr(reply, "text", "") or ""),
                 "mode": str(getattr(reply, "mode", "") or ""),
                 "store_history": bool(getattr(reply, "store_history", True)),
                 "assistant_id": config.ASSISTANT_ID,
+                "reply_id": reply_id,
+                "turn_id": str(getattr(reply, "turn_id", "") or ""),
+                "injection_id": str(getattr(reply, "injection_id", "") or ""),
             })
+            try:
+                store.learning_store.confirm_turn_exposed(
+                    str(getattr(reply, "turn_id", "") or ""), reply_id=reply_id
+                )
+            except Exception as exc:  # noqa: BLE001
+                print(f"[host] learning exposure 失败：{type(exc).__name__}", flush=True)
+            try:
+                reply_text = str(getattr(reply, "text", "") or "")
+                if reply_text and bool(getattr(reply, "store_history", True)):
+                    store.add_message(config.HOST_SCENE_ID, 0, "assistant", "assistant",
+                                      reply_text, scene_type="local")
+            except Exception:  # noqa: BLE001
+                pass
         except Exception as exc:  # noqa: BLE001
             print(f"[host] chat 失败：{type(exc).__name__}", flush=True)
             self._send(500, {"ok": False, "error": "chat_failed"})
+
+    def _handle_learning_feedback(self, body: dict[str, Any]) -> None:
+        """Owner guardian write endpoint: token is mandatory even on localhost."""
+        if not str(getattr(config, "HOST_API_TOKEN", "") or "").strip():
+            self._send(403, {"ok": False, "error": "host_token_required_for_learning_write"})
+            return
+        try:
+            note_id = int(body.get("note_id"))
+        except (TypeError, ValueError):
+            self._send(400, {"ok": False, "error": "invalid_note_id"})
+            return
+        verdict = str(body.get("verdict") or "").strip().lower()
+        if verdict not in ("helpful", "harmful", "corrected"):
+            self._send(400, {"ok": False, "error": "invalid_verdict"})
+            return
+        note = store.learning_store.get_note(note_id)
+        if not note:
+            self._send(404, {"ok": False, "error": "note_not_found"})
+            return
+        text = str(body.get("text") or "").strip()[:500]
+        store.learning_store.record_feedback(
+            note_id, verdict, actor_type="owner", actor_id=_owner_id(),
+            raw_text=text, evidence="host_guardian_feedback",
+        )
+        if verdict in ("corrected", "harmful"):
+            store.learning_store.set_status(note_id, "rejected")
+        self._send(200, {"ok": True, "note_id": note_id, "verdict": verdict})
 
     def _handle_scene_reply(self, body: dict[str, Any]) -> None:
         """QQ（或未来其他）场景适配器委托核心 agent；场景触发/发送仍在适配器。"""
@@ -515,6 +620,18 @@ def main() -> None:
     with open(PID_FILE, "w", encoding="utf-8") as fh:
         fh.write(str(os.getpid()))
     atexit.register(lambda: Path(PID_FILE).unlink(missing_ok=True))
+
+    def _learning_scheduler_loop() -> None:
+        """Host-owned learning scheduler; does not depend on the QQ main tick."""
+        while True:
+            try:
+                feature_api.emit("learning_tick")
+            except Exception as exc:  # noqa: BLE001
+                print(f"[host] learning_tick 失败：{type(exc).__name__}", flush=True)
+            time.sleep(30)
+
+    threading.Thread(target=_learning_scheduler_loop, name="learning-scheduler",
+                     daemon=True).start()
 
     def _stop(_signum, _frame):
         raise KeyboardInterrupt

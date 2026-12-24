@@ -30,6 +30,8 @@ class SceneReply:
     history_text: str = ""
     actions: list[dict[str, Any]] = field(default_factory=list)
     reply_id: str = ""
+    turn_id: str = ""
+    injection_id: str = ""
     delegated: bool = True
 
 
@@ -78,6 +80,8 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
             history_text=str(reply.get("history_text") or ""),
             actions=list(reply.get("actions") or []),
             reply_id=str(reply.get("reply_id") or ""),
+            turn_id=str(reply.get("turn_id") or ""),
+            injection_id=str(reply.get("injection_id") or ""),
         )
     except Exception as exc:  # noqa: BLE001
         print(f"[host-client] 委托失败：{type(exc).__name__}: {exc}", flush=True)
