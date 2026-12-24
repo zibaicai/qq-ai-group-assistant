@@ -127,7 +127,8 @@ def main() -> None:
                 "docs/adr/0044-learning-growth-system-v2.md",
                 "docs/adr/0045-learning-scheduler-host-service.md",
                 "docs/adr/0046-self-reflection-autonomous-growth.md",
-                "docs/design/学习成长体系-v2.md"):
+                "docs/design/学习成长体系-v2.md",
+                "docs/adr/0047-local-task-capability-proposal.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")
