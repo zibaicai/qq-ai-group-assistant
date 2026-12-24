@@ -119,7 +119,9 @@ def main() -> None:
                 "docs/adr/0040-local-terminal-adapter.md",
                 "docs/design/本机终端适配器.md",
                 "docs/adr/0041-dsh-meme-sticker-import.md",
-                "docs/design/表情包素材导入与检索借鉴.md"):
+                "docs/design/表情包素材导入与检索借鉴.md",
+                "docs/adr/0042-handoff-race-fix.md",
+                "docs/design/handoff-延迟交叉与安全兜底.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

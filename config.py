@@ -273,8 +273,11 @@ def is_owner(user_id: int | str) -> bool:
 GROUP_PROFILE = env("GROUP_PROFILE", "")
 
 # ---- 云端兜底（本地助手没回应时代答提示）----
-HANDOFF_ENABLED = env("HANDOFF_ENABLED", "1").strip() not in ("0", "false", "no")
-HANDOFF_DELAY_SEC = float(env("HANDOFF_DELAY_SEC", "7") or 7)
+# 默认关闭：跨实例“静默超时”无法判断本地仍在读图/调模型，自动兜底容易与本地回复交叉。
+# 如需开启，显式 HANDOFF_ENABLED=1；发送前会经过 DELAY + GRACE 两段确认。
+HANDOFF_ENABLED = env("HANDOFF_ENABLED", "0").strip() not in ("0", "false", "no")
+HANDOFF_DELAY_SEC = float(env("HANDOFF_DELAY_SEC", "20") or 20)
+HANDOFF_GRACE_SEC = float(env("HANDOFF_GRACE_SEC", "5") or 5)  # 第一次计时后再等一段确认
 HANDOFF_COOLDOWN_SEC = float(env("HANDOFF_COOLDOWN_SEC", "180") or 180)
 SIBLING_NICKS = env("SIBLING_NICKS", "小蓝鱼")
-HANDOFF_TEXT = env("HANDOFF_TEXT", "小蓝鱼可能睡了，需要我替她回答么？")
+HANDOFF_TEXT = env("HANDOFF_TEXT", "小蓝鱼这边还没有回应，需要我替她回答吗？")

@@ -45,5 +45,6 @@
 | [0039](0039-scene-registry.md) | 场景注册表与适配器元数据（第五阶段） | Accepted |
 | [0040](0040-local-terminal-adapter.md) | 本机终端场景适配器 host-cli（第六阶段） | Accepted |
 | [0041](0041-dsh-meme-sticker-import.md) | 导入 dsh-meme 图库并借鉴其元数据/检索设计 | Accepted |
+| [0042](0042-handoff-race-fix.md) | handoff 延迟交叉修复（默认关闭 + 两段确认） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

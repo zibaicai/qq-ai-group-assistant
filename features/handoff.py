@@ -2,15 +2,17 @@
 
 机制（静默检测）：
 - 云端看到有人 @ 小蓝鱼（mentions 里 is_you=false、username 命中 SIBLING_NICKS）
-- 等 HANDOFF_DELAY_SEC 秒
-- 期间若看到小蓝鱼发言 → 取消
-- 超时未回 → 云端被动回复一句提示（带原消息 msg_id）
+- 先等 HANDOFF_DELAY_SEC 秒，再进入 HANDOFF_GRACE_SEC 秒的确认宽限期；任一阶段
+  看到小蓝鱼发言 → 取消（带 token 的旧 timer 不会误发）
+- 两段都过且仍无发言 → 云端被动回复一句提示（带原消息 msg_id）
+- 默认关闭（HANDOFF_ENABLED=0）：跨实例静默无法判断本地是否正在读图/调模型
 
 只在官方通道运行：OneBot 通道没有"别的 bot 的 mentions"可用。
 """
 from __future__ import annotations
 
 import json
+import itertools
 import threading
 import time
 from pathlib import Path
@@ -24,6 +26,7 @@ _timers: dict[str, threading.Timer] = {}
 _pending: dict[str, dict] = {}
 _cooldown: dict[str, float] = {}
 _sibling_ids: set[str] = set()
+_tokens = itertools.count(1)
 _SIBLING_FILE = Path(getattr(config, "DATA_DIR", Path("data"))) / "siblings.json"
 
 
@@ -88,6 +91,8 @@ def observe(ev) -> None:
 
 
 def _observe(ev) -> None:
+    if not bool(getattr(config, "HANDOFF_ENABLED", False)):
+        return
     if getattr(transport, "active_name", lambda: "")() != "qqofficial":
         return
     group_key = getattr(ev, "group_key", "") or ""
@@ -110,6 +115,7 @@ def _observe(ev) -> None:
             timer = _timers.pop(group_key, None)
         if pending is not None:
             pending["replied"] = True
+            print(f"[handoff] 本地助手已发言，取消兜底 group={group_key}", flush=True)
         if timer is not None:
             try:
                 timer.cancel()
@@ -143,35 +149,54 @@ def _observe(ev) -> None:
                 old.cancel()
             except Exception:  # noqa: BLE001
                 pass
+        token = next(_tokens)
         pending = {
             "at": time.time(),
             "group_key": group_key,
             "msg_id": getattr(ev, "reply_to", None),
             "asker": getattr(ev, "nick", ""),
             "replied": False,
+            "token": token,
         }
         _pending[group_key] = pending
-        timer = threading.Timer(float(getattr(config, "HANDOFF_DELAY_SEC", 7)),
-                                _fire, args=(group_key,))
+        timer = threading.Timer(float(getattr(config, "HANDOFF_DELAY_SEC", 20)),
+                                _fire, args=(group_key, token))
         timer.daemon = True
         _timers[group_key] = timer
         timer.start()
 
 
-def _fire(group_key: str) -> None:
+def _fire(group_key: str, token: int) -> None:
+    """第一次静默计时到点：不发送，进入确认宽限期。"""
+    grace = max(0.0, float(getattr(config, "HANDOFF_GRACE_SEC", 5)))
+    with _LOCK:
+        pending = _pending.get(group_key)
+        if not pending or pending.get("token") != token or pending.get("replied"):
+            return
+        _timers.pop(group_key, None)
+        timer = threading.Timer(grace, _confirm, args=(group_key, token))
+        timer.daemon = True
+        _timers[group_key] = timer
+        timer.start()
+
+
+def _confirm(group_key: str, token: int) -> None:
+    """第二次确认：仍未收到本地助手发言才允许发送。"""
     now = time.time()
     with _LOCK:
-        pending = _pending.pop(group_key, None)
-        _timers.pop(group_key, None)
-        if not pending or pending.get("replied"):
+        pending = _pending.get(group_key)
+        if not pending or pending.get("token") != token or pending.get("replied"):
             return
+        _pending.pop(group_key, None)
+        _timers.pop(group_key, None)
         last = _cooldown.get(group_key, 0.0)
         if now - last < float(getattr(config, "HANDOFF_COOLDOWN_SEC", 180)):
             return
         _cooldown[group_key] = now
-    text = getattr(config, "HANDOFF_TEXT", "小蓝鱼可能睡了，需要我替她回答么？")
+        msg_id = pending.get("msg_id")
+    text = getattr(config, "HANDOFF_TEXT", "小蓝鱼这边还没有回应，需要我替她回答吗？")
     try:
-        transport.current().send(group_key, text, reply_to=pending.get("msg_id"))
+        transport.current().send(group_key, text, reply_to=msg_id)
     except Exception as exc:  # noqa: BLE001
         print(f"[handoff] 发送失败: {type(exc).__name__}: {exc}", flush=True)
     else:

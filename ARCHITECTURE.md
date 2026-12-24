@@ -110,6 +110,10 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   猫鲸 CC0 64 张转为 manifest；保留许可/来源/caption/keywords/use_when/情绪桶；
   包级模板词去噪、简短标签优先、口语同义词桥接进入现有检索。见
   [ADR-0041](docs/adr/0041-dsh-meme-sticker-import.md)。
+- handoff 兜底：默认关闭（`HANDOFF_ENABLED=0`）；显式开启时使用
+  `HANDOFF_DELAY_SEC=20` + `HANDOFF_GRACE_SEC=5` 两段确认，带 token 的 Timer，
+  本地助手在任一阶段发言即取消，避免 7 秒固定静默与本地 8 秒回复交叉（见
+  [ADR-0042](docs/adr/0042-handoff-race-fix.md)）。
 - 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
   初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见
   [ADR-0031](docs/adr/0031-secondary-llm-budget.md)）；CI 工作流在 `.github/workflows/tests.yml`。

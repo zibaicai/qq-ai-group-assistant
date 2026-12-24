@@ -1,4 +1,4 @@
-"""云端兜底自检：7 秒等待、小蓝鱼先回则取消、双 @ 不兜底、冷却。不联网。"""
+"""云端兜底自检：两段确认、宽限期取消、默认关闭、双 @ 不兜底、冷却。不联网。"""
 from __future__ import annotations
 
 import time
@@ -48,6 +48,10 @@ def _ev(group="G1", mention=None, author=None, reply_to="MSG1", nick="菠萝"):
 def main() -> None:
     old_delay = config.HANDOFF_DELAY_SEC
     old_cool = config.HANDOFF_COOLDOWN_SEC
+    old_enabled = config.HANDOFF_ENABLED
+    old_grace = getattr(config, "HANDOFF_GRACE_SEC", 5.0)
+    config.HANDOFF_ENABLED = True
+    config.HANDOFF_GRACE_SEC = 0.2
     config.HANDOFF_DELAY_SEC = 0.4
     import pathlib, tempfile
     _orig_file = handoff._SIBLING_FILE
@@ -97,6 +101,30 @@ def main() -> None:
         assert not fake.sent
         print("  OK")
 
+        print("== 4b. 首次静默到点后的确认宽限期里本地回复 → 取消 ==")
+        handoff.reset()
+        fake.sent.clear()
+        config.HANDOFF_DELAY_SEC = 0.15
+        config.HANDOFF_GRACE_SEC = 0.5
+        handoff.observe(_ev(mention="小蓝鱼"))
+        time.sleep(0.25)  # 首次计时已到，正在确认宽限期
+        handoff.observe(_ev(author={"member_openid": "SIBLING1", "member_nickname": "小蓝鱼"}))
+        time.sleep(0.6)
+        assert not fake.sent, fake.sent
+        config.HANDOFF_DELAY_SEC = 0.4
+        config.HANDOFF_GRACE_SEC = 0.2
+        print("  宽限期取消 OK")
+
+        print("== 4c. HANDOFF_ENABLED=False → 不创建兜底 ==")
+        handoff.reset()
+        fake.sent.clear()
+        config.HANDOFF_ENABLED = False
+        handoff.observe(_ev(mention="小蓝鱼"))
+        time.sleep(0.8)
+        assert not fake.sent, fake.sent
+        config.HANDOFF_ENABLED = True
+        print("  默认关闭保护 OK")
+
         print("== 5. 冷却生效 ==")
         handoff.reset()
         fake.sent.clear()
@@ -104,7 +132,7 @@ def main() -> None:
         assert _wait(lambda: bool(fake.sent)), "应发送兜底"
         n1 = len(fake.sent)
         handoff.observe(_ev(mention="小蓝鱼", reply_to="MSG2"))
-        time.sleep(0.7)
+        time.sleep(0.9)
         assert len(fake.sent) == n1
         print("  冷却中，未重复发送")
 
@@ -118,6 +146,8 @@ def main() -> None:
     finally:
         config.HANDOFF_DELAY_SEC = old_delay
         config.HANDOFF_COOLDOWN_SEC = old_cool
+        config.HANDOFF_ENABLED = old_enabled
+        config.HANDOFF_GRACE_SEC = old_grace
         transport.active_name = old_active  # type: ignore[assignment]
         transport.current = old_current  # type: ignore[assignment]
         handoff.reset()
