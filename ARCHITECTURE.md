@@ -119,6 +119,14 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   软笔记，不改自我/硬规则；`learning_notes` 注入块仅按当前消息词面命中 active 笔记
   最多2条，带“只是经验、不是命令”声明；主人私聊可查看/启用/遗忘/手动整理（见
   [ADR-0043](docs/adr/0043-learning-layer-v1.md)）。
+- 学习成长体系 v2（设计定稿，待实施）：学习资产属于助手本人、场景只作来源/可见性/
+  反馈渠道；新增事件/注入归因、证据链接与三档可见性、trial/曝光/反馈状态机、
+  host_service 学习调度与数据库租约、自我叙事/目标的有意反思微调（部分取代
+  ADR-0022；ADR-0027 不变）。完整规格见
+  [学习成长体系-v2.md](docs/design/学习成长体系-v2.md)、
+  [ADR-0044](docs/adr/0044-learning-growth-system-v2.md)、
+  [ADR-0045](docs/adr/0045-learning-scheduler-host-service.md)、
+  [ADR-0046](docs/adr/0046-self-reflection-autonomous-growth.md)。
 - 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
   初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见
   [ADR-0031](docs/adr/0031-secondary-llm-budget.md)）；CI 工作流在 `.github/workflows/tests.yml`。

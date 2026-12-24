@@ -123,7 +123,11 @@ def main() -> None:
                 "docs/adr/0042-handoff-race-fix.md",
                 "docs/design/handoff-延迟交叉与安全兜底.md",
                 "docs/adr/0043-learning-layer-v1.md",
-                "docs/design/学习层-软笔记与dreaming.md"):
+                "docs/design/学习层-软笔记与dreaming.md",
+                "docs/adr/0044-learning-growth-system-v2.md",
+                "docs/adr/0045-learning-scheduler-host-service.md",
+                "docs/adr/0046-self-reflection-autonomous-growth.md",
+                "docs/design/学习成长体系-v2.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

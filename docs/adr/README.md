@@ -47,5 +47,8 @@
 | [0041](0041-dsh-meme-sticker-import.md) | 导入 dsh-meme 图库并借鉴其元数据/检索设计 | Accepted |
 | [0042](0042-handoff-race-fix.md) | handoff 延迟交叉修复（默认关闭 + 两段确认） | Accepted |
 | [0043](0043-learning-layer-v1.md) | 学习层第一阶段：软笔记、后台 dreaming 与按需召回 | Accepted |
+| [0044](0044-learning-growth-system-v2.md) | 学习成长体系 v2：助手所有、场景无关、可验证的成长（设计定稿，待实施） | Accepted |
+| [0045](0045-learning-scheduler-host-service.md) | 学习调度迁到 host_service（数据库级租约） | Accepted |
+| [0046](0046-self-reflection-autonomous-growth.md) | 自我叙事与目标的有意反思微调（部分取代 ADR-0022） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。
