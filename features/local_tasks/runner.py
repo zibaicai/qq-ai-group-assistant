@@ -143,6 +143,88 @@ def _kill_tree(proc: subprocess.Popen) -> None:
             pass
 
 
+class _WinJob:
+    """Windows Job Object: KILL_ON_JOB_CLOSE covers orphan descendants on success too."""
+
+    def __init__(self) -> None:
+        self._handle = None
+        self._kernel32 = None
+
+    @property
+    def attached(self) -> bool:
+        return self._handle is not None
+
+    def attach(self, proc: subprocess.Popen) -> bool:
+        if not sys.platform.startswith("win"):
+            return False
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _Basic(ctypes.Structure):
+                _fields_ = [
+                    ("PerProcessUserTimeLimit", ctypes.c_int64),
+                    ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_void_p),
+                    ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD),
+                ]
+
+            class _Io(ctypes.Structure):
+                _fields_ = [("Ops", ctypes.c_uint64 * 6)]
+
+            class _Extended(ctypes.Structure):
+                _fields_ = [
+                    ("BasicLimitInformation", _Basic),
+                    ("IoInfo", _Io),
+                    ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t),
+                ]
+
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+            k.CreateJobObjectW.restype = wintypes.HANDLE
+            k.SetInformationJobObject.argtypes = [
+                wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+            ]
+            k.SetInformationJobObject.restype = wintypes.BOOL
+            k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            k.AssignProcessToJobObject.restype = wintypes.BOOL
+            k.CloseHandle.argtypes = [wintypes.HANDLE]
+            h = k.CreateJobObjectW(None, None)
+            if not h:
+                return False
+            info = _Extended()
+            info.BasicLimitInformation.LimitFlags = 0x2000  # KILL_ON_JOB_CLOSE
+            if not k.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info)):
+                k.CloseHandle(h)
+                return False
+            if not k.AssignProcessToJobObject(h, wintypes.HANDLE(int(proc._handle))):
+                k.CloseHandle(h)
+                return False
+            self._handle = h
+            self._kernel32 = k
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def close(self) -> None:
+        h, k = self._handle, self._kernel32
+        self._handle = None
+        self._kernel32 = None
+        if h and k is not None:
+            try:
+                k.CloseHandle(h)
+            except Exception:  # noqa: BLE001
+                pass
+
+
 def _result(status: str, *, task_name: str = "", error: str = "", **extra: Any) -> dict[str, Any]:
     return {"status": status, "task_name": task_name, "error": error, **extra}
 
@@ -209,6 +291,9 @@ def run_task(task_name: str, *, turn_id: str = "", actor_id: int = 0) -> dict[st
                                     shell=False, **kwargs)
         except OSError as exc:
             return _result("invalid", task_name=name, error=f"spawn_failed:{type(exc).__name__}")
+        job = _WinJob()
+        if sys.platform.startswith("win"):
+            job.attach(proc)
         out_cap = cfg["max_output"] * 4  # bytes cap (roughly chars; UTF-8 may be multi-byte)
         out_box: list = []
         err_box: list = []
@@ -218,14 +303,22 @@ def run_task(task_name: str, *, turn_id: str = "", actor_id: int = 0) -> dict[st
         t_err.start()
         timed_out = False
         try:
-            proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            _kill_tree(proc)
             try:
-                proc.wait(timeout=5)
-            except Exception:  # noqa: BLE001
-                pass
+                proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                if job.attached:
+                    job.close()
+                else:
+                    _kill_tree(proc)
+                try:
+                    proc.wait(timeout=5)
+                except Exception:  # noqa: BLE001
+                    pass
+        finally:
+            # Closing the last job handle also kills children left behind after a normal exit.
+            if job.attached:
+                job.close()
         t_out.join(timeout=3)
         t_err.join(timeout=3)
         for s in (proc.stdout, proc.stderr):

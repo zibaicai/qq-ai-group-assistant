@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -39,6 +41,12 @@ def main() -> None:
                     "sleep": {"argv": code("import time; time.sleep(5)"), "timeout_sec": 1},
                     "escape": {"argv": code("print(1)"), "cwd": "../"},
                     "huge": {"argv": code("print('x' * 5000)"), "timeout_sec": 3},
+                    "spawn": {"argv": code(
+                        "import subprocess,sys; c=subprocess.Popen([sys.executable,'-c',"
+                        "'import time; time.sleep(30)'], creationflags=subprocess.DETACHED_PROCESS|"
+                        "subprocess.CREATE_NEW_PROCESS_GROUP, stdin=subprocess.DEVNULL, "
+                        "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); print(c.pid)"
+                    ), "timeout_sec": 3},
                 },
             }, ensure_ascii=False), encoding="utf-8")
             config.LOCAL_TASKS_ENABLED = True
@@ -109,6 +117,23 @@ def main() -> None:
             loaded, err = runner._load()
             assert loaded is not None and not err, err
             print("  HOST_API_TOKEN 为空禁用；repo/data/子目录工作区拒绝 OK")
+            if sys.platform.startswith("win"):
+                spawned = tool.local_task_run.handler({"task_name": "spawn"}, okctx)
+                assert "成功" in spawned, spawned
+                m = re.search(r"stdout:\n(\d+)", spawned)
+                assert m, spawned
+                child_pid = int(m.group(1))
+                time.sleep(0.4)
+                listing = subprocess.run(
+                    ["tasklist", "/FI", f"PID eq {child_pid}", "/NH"],
+                    capture_output=True, text=True,
+                ).stdout
+                alive = str(child_pid) in listing
+                if alive:
+                    subprocess.run(["taskkill", "/PID", str(child_pid), "/F"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                assert not alive, "Job Object should kill child left after normal exit"
+                print("  Job Object: 正常退出后残留 DETACHED 子进程被清理 OK")
     finally:
         config.LOCAL_TASKS_ENABLED = old["LOCAL_TASKS_ENABLED"]
         config.LOCAL_TASK_CONFIG = old["LOCAL_TASK_CONFIG"]

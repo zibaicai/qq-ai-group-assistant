@@ -62,7 +62,7 @@
 | [0056](0056-skill-binding-suggestions-and-learning-metrics.md) | 技能任务绑定建议（只建议不授权）+ 周指标与长期回归 | Accepted |
 | [0057](0057-unified-message-assets.md) | 统一群消息与通用附件模型（消息完整性计数 + message_assets + 兼容层） | Accepted |
 | [0058](0058-local-task-safety-hardening.md) | 本机任务安全前置修补（workspace 拒绝、token 前提、任务输出不进后台） | Accepted |
-| [0059](0059-controlled-curiosity-research-v1.md) | 受控好奇研究 v1（逐张票据、仅只读已有 web 工具、结果只 candidate） | Proposed |
-| [0060](0060-local-task-sandbox-tiers.md) | 本机任务沙箱分级（Windows Tier 1/2；网络声明与强制区分） | Proposed |
+| [0059](0059-controlled-curiosity-research-v1.md) | 受控好奇研究 v1（逐张票据、仅只读已有 web 工具、结果只 candidate） | Accepted |
+| [0060](0060-local-task-sandbox-tiers.md) | 本机任务沙箱分级（Windows Job Object 已实施；其余 Tier 1/2 待做） | Accepted（部分） |
 
 新增 ADR 时复制 [template.md](template.md)。

@@ -1,6 +1,6 @@
 # ADR-0060：本机任务沙箱分级（设计稿，待实施）
 
-- 状态：Proposed
+- 状态：Accepted（Windows Job Object 已实施；其余 Tier 1/2 待实施）
 - 日期：2026-12-25
 - 相关：ADR-0048、ADR-0058
 
@@ -30,7 +30,9 @@
 
 ## 当前立即项
 
-- 先补 Job Object，覆盖超时和**父进程正常退出后残留的后台子进程**；
+- **已实施 Windows Job Object（KILL_ON_JOB_CLOSE）**：每次本机任务启动后立即 attach，任务结束
+  （正常退出或超时）关闭最后一个 job handle，覆盖**父进程正常退出后残留的后台子进程**；
+  `selftest_local_tasks` 用 DETACHED 子进程验证正常退出后已被清理。
 - 低权限用户/ACL 和网络强制限制在后续实现；Windows Job Object 与 Linux 方案不得
   混写为同一已强制能力；
 - 云端保持关闭，如需云端必须单独 ADR 定义 Linux 用户/cgroup/namespace/网络策略。
