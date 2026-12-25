@@ -44,6 +44,11 @@ def load() -> None:
         mods.append(("learning", learning))
     except Exception as exc:  # noqa: BLE001
         print(f"[features] learning 导入失败：{type(exc).__name__}: {exc}", flush=True)
+    try:
+        from . import local_tasks
+        mods.append(("local_tasks", local_tasks))
+    except Exception as exc:  # noqa: BLE001
+        print(f"[features] local_tasks 导入失败：{type(exc).__name__}: {exc}", flush=True)
     for name, mod in mods:
         fn = getattr(mod, "register", None)
         if not fn:

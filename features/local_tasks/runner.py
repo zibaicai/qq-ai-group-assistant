@@ -1,0 +1,240 @@
+"""受限本机任务执行器（ADR-0047/0048）。
+
+- 仅执行主人在本地配置文件里预授权的固定任务模板（argv 列表，无 shell）
+- 工作目录必须是 workspace_root 内的相对路径
+- 子进程环境变量使用白名单，不继承 API keys/token
+- 单任务串行、超时、输出截断、审计到 local_task_runs
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import config
+import store
+
+_lock = threading.Lock()
+_SAFE_ENV_KEYS = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "PATH", "HOME",
+                  "USERPROFILE", "TEMP", "TMP", "LANG", "LC_ALL", "PYTHONIOENCODING")
+
+
+def _base_dir() -> Path:
+    return Path(getattr(config, "BASE_DIR", Path(config.DATA_DIR).parent)).resolve()
+
+
+def _config_path() -> Path:
+    raw = str(getattr(config, "LOCAL_TASK_CONFIG", "") or "").strip()
+    p = Path(raw) if raw else Path(config.DATA_DIR) / "local_tasks.json"
+    if not p.is_absolute():
+        p = _base_dir() / p
+    return p
+
+
+def _safe_env() -> dict[str, str]:
+    env = {k: os.environ[k] for k in _SAFE_ENV_KEYS if k in os.environ}
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+def _load():
+    if not bool(getattr(config, "LOCAL_TASKS_ENABLED", False)):
+        return None, "disabled"
+    path = _config_path()
+    if not path.is_file():
+        return None, "config_missing"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, "config_invalid"
+    if not isinstance(raw, dict) or not bool(raw.get("enabled")):
+        return None, "config_disabled"
+    ws_raw = str(raw.get("workspace_root") or "").strip()
+    if not ws_raw:
+        return None, "workspace_missing"
+    ws = Path(ws_raw).expanduser()
+    if not ws.is_absolute():
+        ws = _base_dir() / ws
+    try:
+        ws = ws.resolve(strict=True)
+    except OSError:
+        return None, "workspace_missing"
+    if not ws.is_dir():
+        return None, "workspace_missing"
+    tasks = raw.get("tasks")
+    if not isinstance(tasks, dict) or not tasks:
+        return None, "no_tasks"
+    try:
+        max_timeout = max(1.0, min(float(raw.get("max_timeout_sec", 30)), 120.0))
+        max_output = max(256, min(int(raw.get("max_output_chars", 8000)), 50000))
+    except (TypeError, ValueError):
+        return None, "config_invalid"
+    return {"workspace": ws, "tasks": tasks, "max_timeout": max_timeout,
+            "max_output": max_output, "raw": raw}, ""
+
+
+def _drain(stream, limit: int, out: list) -> None:
+    buf = bytearray()
+    total = 0
+    try:
+        while True:
+            chunk = stream.read(4096)
+            if not chunk:
+                break
+            total += len(chunk)
+            if len(buf) < limit:
+                buf.extend(chunk[:max(0, limit - len(buf))])
+    except Exception:  # noqa: BLE001
+        pass
+    out.append((bytes(buf), total))
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    try:
+        if sys.platform.startswith("win"):
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=5, shell=False)
+        else:
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except Exception:  # noqa: BLE001
+                proc.kill()
+    except Exception:  # noqa: BLE001
+        try:
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _result(status: str, *, task_name: str = "", error: str = "", **extra: Any) -> dict[str, Any]:
+    return {"status": status, "task_name": task_name, "error": error, **extra}
+
+
+def _deny(task_name: str, error: str, turn_id: str = "", actor_id: int = 0) -> dict[str, Any]:
+    try:
+        store.local_tasks_store.record_run(
+            task_name=task_name or "(empty)", argv=[], cwd="", exit_code=None,
+            timed_out=False, duration_ms=0, stderr=error, status="denied",
+            turn_id=turn_id, actor_id=actor_id,
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return _result("denied", task_name=task_name, error=error)
+
+
+def run_task(task_name: str, *, turn_id: str = "", actor_id: int = 0) -> dict[str, Any]:
+    name = str(task_name or "").strip()
+    if not name:
+        return _result("invalid", error="task_name_required")
+    if not _lock.acquire(blocking=False):
+        return _result("busy", task_name=name, error="task_already_running")
+    try:
+        cfg, err = _load()
+        if cfg is None:
+            return _result("disabled", task_name=name, error=err)
+        task = cfg["tasks"].get(name)
+        if not isinstance(task, dict):
+            return _deny(name, "task_not_approved", turn_id, actor_id)
+        argv = task.get("argv")
+        if not isinstance(argv, list) or not argv or not all(isinstance(x, str) and x for x in argv):
+            return _deny(name, "invalid_argv", turn_id, actor_id)
+        if any("\x00" in x for x in argv):
+            return _deny(name, "invalid_argv", turn_id, actor_id)
+        cwd_raw = str(task.get("cwd") or ".").strip() or "."
+        cwd = Path(cwd_raw)
+        if not cwd.is_absolute():
+            cwd = cfg["workspace"] / cwd
+        try:
+            cwd = cwd.resolve(strict=True)
+            cwd.relative_to(cfg["workspace"])
+        except (OSError, ValueError):
+            return _deny(name, "cwd_outside_workspace", turn_id, actor_id)
+        if not cwd.is_dir():
+            return _deny(name, "cwd_not_directory", turn_id, actor_id)
+        try:
+            timeout = max(0.1, min(float(task.get("timeout_sec") or cfg["max_timeout"]),
+                                   float(cfg["max_timeout"])))
+        except (TypeError, ValueError):
+            return _deny(name, "invalid_timeout", turn_id, actor_id)
+        env = _safe_env()
+        program = argv[0]
+        if not (Path(program).is_file() or shutil.which(program, path=env.get("PATH"))):
+            return _deny(name, "program_not_found", turn_id, actor_id)
+        started = time.time()
+        kwargs: dict[str, Any] = {}
+        if sys.platform.startswith("win"):
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        else:
+            kwargs["start_new_session"] = True
+        try:
+            proc = subprocess.Popen(argv, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    shell=False, **kwargs)
+        except OSError as exc:
+            return _result("invalid", task_name=name, error=f"spawn_failed:{type(exc).__name__}")
+        out_cap = cfg["max_output"] * 4  # bytes cap (roughly chars; UTF-8 may be multi-byte)
+        out_box: list = []
+        err_box: list = []
+        t_out = threading.Thread(target=_drain, args=(proc.stdout, out_cap, out_box), daemon=True)
+        t_err = threading.Thread(target=_drain, args=(proc.stderr, out_cap, err_box), daemon=True)
+        t_out.start()
+        t_err.start()
+        timed_out = False
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            _kill_tree(proc)
+            try:
+                proc.wait(timeout=5)
+            except Exception:  # noqa: BLE001
+                pass
+        t_out.join(timeout=3)
+        t_err.join(timeout=3)
+        for s in (proc.stdout, proc.stderr):
+            try:
+                s.close()
+            except Exception:  # noqa: BLE001
+                pass
+        out_b, out_total = out_box[0] if out_box else (b"", 0)
+        err_b, err_total = err_box[0] if err_box else (b"", 0)
+        stdout = out_b.decode("utf-8", "replace")[:cfg["max_output"]]
+        stderr = err_b.decode("utf-8", "replace")[:cfg["max_output"]]
+        if out_total > out_cap:
+            stdout += "\n…（输出已截断）"
+        if err_total > out_cap:
+            stderr += "\n…（输出已截断）"
+        exit_code = proc.returncode
+        if timed_out:
+            status = "timeout"
+        elif exit_code == 0:
+            status = "ok"
+        else:
+            status = "failed"
+        duration_ms = int((time.time() - started) * 1000)
+        run_id = store.local_tasks_store.record_run(
+            task_name=name, argv=argv, cwd=str(cwd), exit_code=exit_code,
+            timed_out=timed_out, duration_ms=duration_ms, stdout=stdout, stderr=stderr,
+            status=status, turn_id=turn_id, actor_id=actor_id,
+        )
+        return _result(status, task_name=name, run_id=run_id, exit_code=exit_code,
+                       timed_out=timed_out, duration_ms=duration_ms,
+                       stdout=stdout, stderr=stderr, truncated=out_total > out_cap or err_total > out_cap)
+    finally:
+        _lock.release()
+
+
+def describe_tasks() -> dict[str, Any]:
+    """Read-only summary for guardian endpoints (no argv/env/path leakage)."""
+    cfg, err = _load()
+    if cfg is None:
+        return {"enabled": False, "reason": err, "tasks": []}
+    return {"enabled": True, "tasks": sorted(str(k) for k in cfg["tasks"].keys())}

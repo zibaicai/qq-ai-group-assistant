@@ -24,6 +24,7 @@ class ToolContext:
     is_admin: bool = False
     is_owner: bool = False
     scene: str = ""  # 场景键；留空时兼容旧调用，由 scenes.for_context 按 is_private 推导
+    scene_type: str = ""  # 学习/本机能力用的场景类型：group|c2c|local
     tool_images: list[str] = field(default_factory=list)       # 工具返回的临时图片 data URL
     previewed_stickers: set[str] = field(default_factory=set)  # 本轮已预览的表情 id
 

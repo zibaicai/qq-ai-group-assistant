@@ -345,6 +345,10 @@ class HostHandler(BaseHTTPRequestHandler):
             elif path == BASE + "learning/runs":
                 limit = _int_value(params, "limit", 20, 1, 100)
                 self._send(200, {"ok": True, "items": store.learning_store.list_runs(limit=limit)})
+            elif path == BASE + "local-tasks/runs":
+                limit = _int_value(params, "limit", 20, 1, 100)
+                self._send(200, {"ok": True,
+                                 "items": store.local_tasks_store.list_runs(limit=limit)})
             elif path == BASE + "stickers":
                 q = (params.get("q") or [""])[0].strip()
                 limit = _int_value(params, "limit", 8, 1, 20)

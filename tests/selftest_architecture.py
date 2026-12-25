@@ -12,13 +12,13 @@ def main() -> None:
 
     print("== 1. 功能模块与加载器 ==")
     feature_api.ensure_loaded()
-    from features import episodic, handoff, image_memory, learning, stickers
-    for mod in (stickers, episodic, image_memory, handoff, learning):
+    from features import episodic, handoff, image_memory, learning, local_tasks, stickers
+    for mod in (stickers, episodic, image_memory, handoff, learning, local_tasks):
         assert callable(getattr(mod, "register", None)), mod
     print("  ok")
 
     print("== 2. 功能开关默认项 ==")
-    for key in ("stickers", "image_memory", "diary", "milestones", "lessons", "handoff", "learning"):
+    for key in ("stickers", "image_memory", "diary", "milestones", "lessons", "handoff", "learning", "local_tasks"):
         assert key in feature_flags.DEFAULTS, key
     print("  ok")
 
@@ -128,7 +128,9 @@ def main() -> None:
                 "docs/adr/0045-learning-scheduler-host-service.md",
                 "docs/adr/0046-self-reflection-autonomous-growth.md",
                 "docs/design/学习成长体系-v2.md",
-                "docs/adr/0047-local-task-capability-proposal.md"):
+                "docs/adr/0047-local-task-capability-proposal.md",
+                "docs/adr/0048-local-task-runner-v1.md",
+                "docs/design/本机任务执行能力-v1.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")

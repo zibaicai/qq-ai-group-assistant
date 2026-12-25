@@ -594,6 +594,36 @@ CREATE TABLE IF NOT EXISTS learning_leases (
     owner       TEXT NOT NULL,
     expires_at  REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS local_task_runs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT NOT NULL DEFAULT '',
+    task_name    TEXT NOT NULL,
+    argv_json    TEXT NOT NULL DEFAULT '[]',
+    cwd          TEXT NOT NULL DEFAULT '',
+    exit_code    INTEGER,
+    timed_out    INTEGER NOT NULL DEFAULT 0,
+    duration_ms  INTEGER NOT NULL DEFAULT 0,
+    stdout_excerpt TEXT NOT NULL DEFAULT '',
+    stderr_excerpt TEXT NOT NULL DEFAULT '',
+    status       TEXT NOT NULL DEFAULT 'ok',
+    turn_id      TEXT NOT NULL DEFAULT '',
+    actor_id     INTEGER NOT NULL DEFAULT 0,
+    created      REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_local_task_runs_created
+    ON local_task_runs(assistant_id, created);
+
+CREATE TABLE IF NOT EXISTS learning_skill_runs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT NOT NULL DEFAULT '',
+    skill_note_id INTEGER NOT NULL,
+    task_name    TEXT NOT NULL DEFAULT '',
+    local_task_run_id INTEGER NOT NULL DEFAULT 0,
+    outcome      TEXT NOT NULL DEFAULT 'neutral',
+    evidence     TEXT NOT NULL DEFAULT '',
+    created      REAL NOT NULL
+);
 """
 
 with _CONN:

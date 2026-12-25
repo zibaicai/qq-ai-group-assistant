@@ -36,6 +36,7 @@ from store import image_index as image_index_store
 from store import sticker_log as sticker_log_store
 from store import sticker_queue as sticker_queue_store
 from store import learning as learning_store
+from store import local_tasks as local_tasks_store
 from store import shared_memory as shared_memory_store
 from store import lexicon as lexicon_store
 from store.members import (
@@ -69,6 +70,7 @@ __all__ = [
     "sticker_log_store",
     "sticker_queue_store",
     "learning_store",
+    "local_tasks_store",
     "shared_memory_store",
     "ensure_member", "upsert_members", "get_member", "resolve_member", "display_name", "split_name",
     "call_name", "observe_names", "name_stats_top", "note_name_use",

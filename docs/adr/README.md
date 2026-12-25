@@ -50,6 +50,7 @@
 | [0044](0044-learning-growth-system-v2.md) | 学习成长体系 v2：助手所有、场景无关、可验证的成长（设计定稿，待实施） | Accepted |
 | [0045](0045-learning-scheduler-host-service.md) | 学习调度迁到 host_service（数据库级租约） | Accepted |
 | [0046](0046-self-reflection-autonomous-growth.md) | 自我叙事与目标的有意反思微调（部分取代 ADR-0022） | Accepted |
-| [0047](0047-local-task-capability-proposal.md) | 本机任务执行能力（候选提案，未批准，不实施） | Proposed |
+| [0047](0047-local-task-capability-proposal.md) | 本机任务执行能力（主人已批准，由 ADR-0048 落地） | Accepted |
+| [0048](0048-local-task-runner-v1.md) | 受限本机任务执行器 v1（local 主人、固定模板、无 shell、审计） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

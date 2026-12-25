@@ -321,7 +321,8 @@ def _run_agent_impl(group_id: int, user_id: int, nick: str, text: str,
     turn_id = f"{group_id}:{user_id}:{int(time.time() * 1000)}"
     tctx = ToolContext(group_id=group_id, user_id=user_id, nick=nick,
                        turn_id=turn_id, raw_text=text, is_private=is_private,
-                       is_owner=bool(is_owner), scene=scene.key)
+                       is_owner=bool(is_owner), scene=scene.key,
+                       scene_type=source_scene_type)
     for _ in range(config.MAX_TOOL_ROUNDS):
         params = persona.sampling(mode)
         payload = {
