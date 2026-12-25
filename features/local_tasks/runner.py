@@ -225,6 +225,13 @@ def run_task(task_name: str, *, turn_id: str = "", actor_id: int = 0) -> dict[st
             timed_out=timed_out, duration_ms=duration_ms, stdout=stdout, stderr=stderr,
             status=status, turn_id=turn_id, actor_id=actor_id,
         )
+        try:
+            store.learning_store.record_task_outcome(
+                name, run_id, status == "ok",
+                evidence=f"local_task_runs:{run_id} status={status} exit={exit_code} timed_out={int(timed_out)}",
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[local_tasks] 学习反馈记录失败：{type(exc).__name__}", flush=True)
         return _result(status, task_name=name, run_id=run_id, exit_code=exit_code,
                        timed_out=timed_out, duration_ms=duration_ms,
                        stdout=stdout, stderr=stderr, truncated=out_total > out_cap or err_total > out_cap)

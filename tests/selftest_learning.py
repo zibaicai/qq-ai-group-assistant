@@ -25,7 +25,9 @@ def _clean() -> None:
         note_ids = [int(r["id"]) for r in store._CONN.execute(
             "SELECT id FROM learning_notes WHERE group_id=?", (GID,)).fetchall()]
         for t, col in (("learning_links", "note_id"), ("learning_trials", "note_id"),
-                       ("learning_injections", "note_id"), ("learning_feedback", "note_id")):
+                       ("learning_injections", "note_id"), ("learning_feedback", "note_id"),
+                       ("learning_skills", "note_id"), ("learning_skill_versions", "skill_note_id"),
+                       ("learning_skill_runs", "skill_note_id")):
             for nid in note_ids:
                 store._CONN.execute(f"DELETE FROM {t} WHERE {col}=?", (nid,))
         store._CONN.execute("DELETE FROM learning_notes WHERE group_id=?", (GID,))
@@ -349,6 +351,54 @@ def main() -> None:
                 store._CONN.execute("DELETE FROM learning_notes WHERE assistant_id='selftest-learning-decay'")
             store.learning_store.ASSISTANT_ID = old_decay_aid
         print("  本机清理/按会话删除、45 天休眠可恢复、120 天后退役 OK")
+
+        print("== 12. 技能：procedure 绑定任务，两次不同任务成功 validated；连续失败退役/可回滚 ==")
+        skill_note = store.learning_store.add_note(
+            kind="procedure", text="运行测试前先确认工作区和环境，任务完成后核对退出码",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="candidate", now=NOW + 8000,
+        )
+        assert store.learning_store.add_link(skill_note, "group_log", seed_ids[0], quote="你刚才回答太长了")
+        assert store.learning_store.start_trial(skill_note, now=NOW + 8000)
+        assert store.learning_store.prepare_skill(
+            skill_note, ["task_a", "task_b"], when_to_use="本地测试", steps=["检查", "运行", "核对退出码"],
+            now=NOW + 8001,
+        )
+        assert store.learning_store.get_skill(skill_note)["status"] == "trial"
+        assert store.learning_store.record_task_outcome("task_a", 100, True, now=NOW + 8002) == [skill_note]
+        store.learning_store.refresh_trials(now=NOW + 8003)
+        assert store.learning_store.get_note(skill_note)["status"] == "active"
+        store.learning_store.refresh_skills(now=NOW + 8004)
+        assert store.learning_store.get_skill(skill_note)["status"] == "trial", "一个任务成功不够 validated"
+        assert store.learning_store.record_task_outcome("task_b", 101, True, now=NOW + 8005) == [skill_note]
+        res_skill = store.learning_store.refresh_skills(now=NOW + 8006)
+        assert res_skill["validated"] >= 1
+        assert store.learning_store.get_skill(skill_note)["status"] == "validated"
+        assert store.learning_store.prepare_skill(
+            skill_note, ["task_a"], when_to_use="第二版", steps=["另一套步骤"], now=NOW + 8007,
+        )
+        assert store.learning_store.get_skill(skill_note)["version"] == 2
+        assert store.learning_store.rollback_skill(skill_note, now=NOW + 8008)
+        back = store.learning_store.get_skill(skill_note)
+        assert back["status"] == "trial" and back["when_to_use"] == "本地测试"
+        fail_note = store.learning_store.add_note(
+            kind="procedure", text="用于测试连续两次客观失败的技能步骤",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="candidate", now=NOW + 8010,
+        )
+        assert store.learning_store.add_link(fail_note, "group_log", seed_ids[0], quote="你刚才回答太长了")
+        assert store.learning_store.start_trial(fail_note, now=NOW + 8011)
+        assert store.learning_store.prepare_skill(fail_note, ["task_fail"], now=NOW + 8012)
+        store.learning_store.record_task_outcome("task_fail", 102, False, now=NOW + 8013)
+        store.learning_store.refresh_trials(now=NOW + 8014)
+        store.learning_store.refresh_skills(now=NOW + 8015)
+        assert store.learning_store.get_skill(fail_note)["status"] == "trial", "一次失败不退役技能"
+        store.learning_store.record_task_outcome("task_fail", 103, False, now=NOW + 8016)
+        store.learning_store.refresh_skills(now=NOW + 8017)
+        assert store.learning_store.get_skill(fail_note)["status"] == "retired"
+        assert store.learning_store.get_note(fail_note)["status"] == "retired"
+        assert any(s["status"] == "validated" for s in store.learning_store.list_skills(limit=50))
+        print("  任务成功反馈、两任务 validated、版本回滚、连续失败退役 OK")
     finally:
         llm.chat_text = old_chat_text
         learning_dream._state.clear()

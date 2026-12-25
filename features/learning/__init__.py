@@ -25,5 +25,7 @@ def register() -> None:
     for spec in (tool.learning_notes, tool.learning_forget, tool.learning_accept,
                  tool.learning_feedback, tool.learning_summary, tool.learning_promote,
                  tool.learning_reflect_now, tool.learning_restore,
-                 tool.learning_delete_local_history, tool.learning_dream_now):
+                 tool.learning_delete_local_history, tool.learning_skill_prepare,
+                 tool.learning_skill_rollback, tool.learning_skills,
+                 tool.learning_dream_now):
         feature_api.register_tool(spec, feature="learning")

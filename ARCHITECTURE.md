@@ -130,8 +130,9 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
 - 本机任务执行能力（ADR-0047 批准，ADR-0048 受限落地）：默认关闭；仅主人 `local` 场景可调用
   `local_task_run`，只运行主人在 `local_tasks.json` 预授权的固定任务模板；无 shell、cwd 限于
   workspace、环境白名单、超时/输出上限、串行锁与 `local_task_runs` 审计。QQ 群/私聊不开放；
-  不是 OS 沙箱；技能 validated 接入后续实现（见
-  [ADR-0048](docs/adr/0048-local-task-runner-v1.md)、
+  不是 OS 沙箱；任务结果按 ADR-0049 接入绑定 procedure 笔记的技能 validated/连续失败退役
+  （见 [ADR-0048](docs/adr/0048-local-task-runner-v1.md)、
+  [ADR-0049](docs/adr/0049-skill-task-validation.md)、
   [本机任务执行能力-v1.md](docs/design/本机任务执行能力-v1.md)）。
 - 二级模型调用（主动发言/日记/vision caption/表情自动标注）统一走 `llm.chat_text`：
   初始预算提高，length/空正文时加倍并在第三次关闭 thinking（见

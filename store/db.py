@@ -624,6 +624,17 @@ CREATE TABLE IF NOT EXISTS learning_skill_runs (
     evidence     TEXT NOT NULL DEFAULT '',
     created      REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS learning_skill_versions (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id  TEXT NOT NULL DEFAULT '',
+    skill_note_id INTEGER NOT NULL,
+    version       INTEGER NOT NULL,
+    when_to_use   TEXT NOT NULL DEFAULT '',
+    steps_json    TEXT NOT NULL DEFAULT '[]',
+    required_tools TEXT NOT NULL DEFAULT '',
+    task_names    TEXT NOT NULL DEFAULT '[]',
+    created       REAL NOT NULL
+);
 """
 
 with _CONN:
@@ -677,6 +688,10 @@ _lt_cols = {r["name"] for r in _CONN.execute("PRAGMA table_info(learning_trials)
 if "extended" not in _lt_cols:
     with _LOCK, _CONN:
         _CONN.execute("ALTER TABLE learning_trials ADD COLUMN extended INTEGER NOT NULL DEFAULT 0")
+_ls_cols = {r["name"] for r in _CONN.execute("PRAGMA table_info(learning_skills)").fetchall()}
+if "task_names" not in _ls_cols:
+    with _LOCK, _CONN:
+        _CONN.execute("ALTER TABLE learning_skills ADD COLUMN task_names TEXT NOT NULL DEFAULT '[]'")
 _sh_cols = {r["name"] for r in _CONN.execute("PRAGMA table_info(assistant_self_history)").fetchall()}
 if "actor_type" not in _sh_cols:
     with _LOCK, _CONN:

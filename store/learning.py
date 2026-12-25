@@ -684,10 +684,12 @@ def _trial_negative_count(note_id: int, since: float) -> int:
         ).fetchall()
     members: set[int] = set()
     for row in rows:
-        if str(row["actor_type"]) == "member":
+        actor = str(row["actor_type"])
+        if actor == "member":
             members.add(int(row["actor_id"] or 0))
-        else:
+        elif actor in ("owner", "system"):
             return 1
+        # task_result 的连续失败由 refresh_skills 单独处理（技能需两次连续客观失败）。
     return 1 if len(members) >= 2 else 0
 
 
@@ -809,6 +811,226 @@ def list_feedback(*, note_id: int | None = None, limit: int = 30) -> list[dict[s
             + " ORDER BY id DESC LIMIT ?", params + [max(1, int(limit))],
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+# ---------- skills (structured procedure + objective task results) ----------
+
+def list_skills(*, status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    where = ["assistant_id=?"]
+    params: list[Any] = [ASSISTANT_ID]
+    if status:
+        where.append("status=?")
+        params.append(str(status))
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT * FROM learning_skills WHERE " + " AND ".join(where)
+            + " ORDER BY updated DESC, id DESC LIMIT ?", params + [max(1, int(limit))],
+        ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        try:
+            d["task_names_list"] = json.loads(d.get("task_names") or "[]")
+        except Exception:  # noqa: BLE001
+            d["task_names_list"] = []
+        out.append(d)
+    return out
+
+
+def get_skill(note_id: int) -> dict[str, Any] | None:
+    with _LOCK:
+        row = _CONN.execute(
+            "SELECT * FROM learning_skills WHERE assistant_id=? AND note_id=?",
+            (ASSISTANT_ID, int(note_id)),
+        ).fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    try:
+        d["task_names_list"] = json.loads(d.get("task_names") or "[]")
+    except Exception:  # noqa: BLE001
+        d["task_names_list"] = []
+    return d
+
+
+def prepare_skill(note_id: int, task_names: list[str], *, when_to_use: str = "",
+                  steps: list[str] | None = None, required_tools: str = "",
+                  now: float | None = None) -> int | None:
+    """Owner binds a procedure note to pre-approved task template names."""
+    stamp = _now(now)
+    note = get_note(note_id)
+    if not note or note.get("kind") != "procedure" or note.get("status") in ("rejected", "retired"):
+        return None
+    tasks = []
+    for t in task_names or []:
+        s = str(t or "").strip()
+        if s and s not in tasks:
+            tasks.append(s)
+    if not tasks:
+        return None
+    steps_list = [str(s).strip() for s in (steps or []) if str(s).strip()] or [str(note.get("text") or "")]
+    wt = str(when_to_use or note.get("situation") or "").strip()[:300]
+    steps_json = json.dumps(steps_list, ensure_ascii=False)[:4000]
+    task_json = json.dumps(tasks, ensure_ascii=False)
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "SELECT * FROM learning_skills WHERE assistant_id=? AND note_id=?",
+            (ASSISTANT_ID, int(note_id)),
+        ).fetchone()
+        if cur:
+            old = dict(cur)
+            _CONN.execute(
+                "INSERT INTO learning_skill_versions(assistant_id,skill_note_id,version,when_to_use,"
+                "steps_json,required_tools,task_names,created) VALUES (?,?,?,?,?,?,?,?)",
+                (ASSISTANT_ID, int(note_id), int(old.get("version") or 1),
+                 str(old.get("when_to_use") or ""), str(old.get("steps_json") or "[]"),
+                 str(old.get("required_tools") or ""), str(old.get("task_names") or "[]"), stamp),
+            )
+            _CONN.execute(
+                "UPDATE learning_skills SET when_to_use=?,steps_json=?,required_tools=?,task_names=?,"
+                "status='trial',version=?,updated=? WHERE assistant_id=? AND note_id=?",
+                (wt, steps_json, str(required_tools or "")[:300], task_json,
+                 int(old.get("version") or 1) + 1, stamp, ASSISTANT_ID, int(note_id)),
+            )
+            sid = int(old["id"])
+        else:
+            _CONN.execute(
+                "INSERT INTO learning_skills(assistant_id,note_id,when_to_use,steps_json,"
+                "required_tools,status,version,created,updated,task_names) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (ASSISTANT_ID, int(note_id), wt, steps_json, str(required_tools or "")[:300],
+                 "trial", 1, stamp, stamp, task_json),
+            )
+            sid = int(_CONN.execute(
+                "SELECT id FROM learning_skills WHERE assistant_id=? AND note_id=?",
+                (ASSISTANT_ID, int(note_id)),
+            ).fetchone()["id"])
+    return sid
+
+
+def rollback_skill(note_id: int, *, now: float | None = None) -> bool:
+    stamp = _now(now)
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "SELECT * FROM learning_skills WHERE assistant_id=? AND note_id=?",
+            (ASSISTANT_ID, int(note_id)),
+        ).fetchone()
+        if not cur:
+            return False
+        old = dict(cur)
+        prev = _CONN.execute(
+            "SELECT * FROM learning_skill_versions WHERE assistant_id=? AND skill_note_id=?"
+            " ORDER BY id DESC LIMIT 1", (ASSISTANT_ID, int(note_id)),
+        ).fetchone()
+        if not prev:
+            return False
+        p = dict(prev)
+        _CONN.execute(
+            "INSERT INTO learning_skill_versions(assistant_id,skill_note_id,version,when_to_use,"
+            "steps_json,required_tools,task_names,created) VALUES (?,?,?,?,?,?,?,?)",
+            (ASSISTANT_ID, int(note_id), int(old.get("version") or 1), str(old.get("when_to_use") or ""),
+             str(old.get("steps_json") or "[]"), str(old.get("required_tools") or ""),
+             str(old.get("task_names") or "[]"), stamp),
+        )
+        _CONN.execute(
+            "UPDATE learning_skills SET when_to_use=?,steps_json=?,required_tools=?,task_names=?,"
+            "status='trial',version=?,updated=? WHERE assistant_id=? AND note_id=?",
+            (str(p.get("when_to_use") or ""), str(p.get("steps_json") or "[]"),
+             str(p.get("required_tools") or ""), str(p.get("task_names") or "[]"),
+             int(old.get("version") or 1) + 1, stamp, ASSISTANT_ID, int(note_id)),
+        )
+    return True
+
+
+def record_task_outcome(task_name: str, run_id: int, success: bool,
+                        *, evidence: str = "", now: float | None = None) -> list[int]:
+    """Record an objective local-task result for every skill bound to task_name."""
+    stamp = _now(now)
+    tname = str(task_name or "").strip()
+    if not tname:
+        return []
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT * FROM learning_skills WHERE assistant_id=? AND status IN ('draft','trial','validated')",
+            (ASSISTANT_ID,),
+        ).fetchall()
+    matched: list[tuple[int, str]] = []
+    for r in rows:
+        try:
+            names = json.loads(r["task_names"] or "[]")
+        except Exception:  # noqa: BLE001
+            names = []
+        if tname in names:
+            matched.append((int(r["note_id"]), str(r["status"])))
+    note_ids: list[int] = []
+    for nid, _status in matched:
+        outcome = "success" if success else "failure"
+        with _LOCK, _CONN:
+            _CONN.execute(
+                "INSERT INTO learning_skill_runs(assistant_id,skill_note_id,task_name,"
+                "local_task_run_id,outcome,evidence,created) VALUES (?,?,?,?,?,?,?)",
+                (ASSISTANT_ID, nid, tname, int(run_id or 0), outcome,
+                 str(evidence or f"local_task_run:{run_id}")[:500], stamp),
+            )
+        try:
+            record_feedback(
+                nid, "helpful" if success else "harmful", actor_type="task_result",
+                weight=0.8, raw_text=f"local_task:{run_id}:{tname}",
+                evidence=str(evidence or f"local_task_run:{run_id}")[:500], now=stamp,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        note_ids.append(nid)
+    return note_ids
+
+
+def refresh_skills(now: float | None = None) -> dict[str, int]:
+    stamp = _now(now)
+    out = {"validated": 0, "retired": 0}
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT * FROM learning_skills WHERE assistant_id=? AND status!='retired'",
+            (ASSISTANT_ID,),
+        ).fetchall()
+    for r in rows:
+        skill = dict(r)
+        note_id = int(skill["note_id"])
+        note = get_note(note_id)
+        if not note:
+            continue
+        with _LOCK:
+            runs = [dict(x) for x in _CONN.execute(
+                "SELECT task_name,outcome FROM learning_skill_runs WHERE assistant_id=?"
+                " AND skill_note_id=? ORDER BY id", (ASSISTANT_ID, note_id),
+            ).fetchall()]
+            owner_bad = _CONN.execute(
+                "SELECT 1 FROM learning_feedback WHERE assistant_id=? AND note_id=?"
+                " AND actor_type='owner' AND verdict IN ('corrected','harmful') LIMIT 1",
+                (ASSISTANT_ID, note_id),
+            ).fetchone() is not None
+        if not runs:
+            continue
+        last_two = runs[-2:]
+        consecutive_fail = len(last_two) >= 2 and all(x["outcome"] != "success" for x in last_two)
+        distinct_ok = {x["task_name"] for x in runs if x["outcome"] == "success"}
+        if consecutive_fail or owner_bad:
+            with _LOCK, _CONN:
+                _CONN.execute(
+                    "UPDATE learning_skills SET status='retired', updated=? WHERE id=?",
+                    (stamp, int(skill["id"])),
+                )
+                _CONN.execute(
+                    "UPDATE learning_notes SET status='retired', updated=? WHERE id=? AND assistant_id=?"
+                    " AND status!='rejected'", (stamp, note_id, ASSISTANT_ID),
+                )
+            out["retired"] += 1
+        elif len(distinct_ok) >= 2 and note.get("status") in ("trial", "active"):
+            with _LOCK, _CONN:
+                _CONN.execute(
+                    "UPDATE learning_skills SET status='validated', updated=? WHERE id=?",
+                    (stamp, int(skill["id"])),
+                )
+            out["validated"] += 1
+    return out
 
 
 # ---------- retrieval / compatibility ----------

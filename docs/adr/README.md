@@ -52,5 +52,6 @@
 | [0046](0046-self-reflection-autonomous-growth.md) | 自我叙事与目标的有意反思微调（部分取代 ADR-0022） | Accepted |
 | [0047](0047-local-task-capability-proposal.md) | 本机任务执行能力（主人已批准，由 ADR-0048 落地） | Accepted |
 | [0048](0048-local-task-runner-v1.md) | 受限本机任务执行器 v1（local 主人、固定模板、无 shell、审计） | Accepted |
+| [0049](0049-skill-task-validation.md) | 技能任务结果验证 v1（task_result → validated；连续失败退役/版本回滚） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

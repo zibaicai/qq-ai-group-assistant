@@ -276,6 +276,89 @@ def learning_delete_local_history(args: dict[str, Any], ctx: ToolContext) -> str
 
 
 @tool(
+    name="learning_skill_prepare",
+    description=(
+        "仅主人私聊可用：把一条 procedure 笔记绑定为技能试用，并指定允许用于验证的"
+        "本机预授权任务模板名列表（task_names）。任务结果由 local_task_run 的客观退出码"
+        "自动写入；两个不同任务类型成功且无主人纠正后转为 validated。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "note_id": {"type": "integer"},
+            "task_names": {"type": "array", "items": {"type": "string"}},
+            "when_to_use": {"type": "string"},
+            "steps": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["note_id", "task_names"],
+    },
+    timeout=5, max_chars=500, scope=("private",),
+)
+def learning_skill_prepare(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    try:
+        nid = int(args.get("note_id"))
+    except (TypeError, ValueError):
+        return "笔记编号不对。"
+    names = args.get("task_names")
+    if not isinstance(names, list) or not names:
+        return "请给出允许验证的本地任务模板名列表。"
+    steps = args.get("steps") if isinstance(args.get("steps"), list) else None
+    sid = store.learning_store.prepare_skill(
+        nid, [str(x) for x in names], when_to_use=str(args.get("when_to_use") or ""),
+        steps=steps,
+    )
+    if sid is None:
+        return "只有未否决/未退役的 procedure 笔记才能准备成技能。"
+    return f"已把笔记 #{nid} 绑定为技能试用（绑定 {len(names)} 个任务模板）；版本已记录。"
+
+
+@tool(
+    name="learning_skill_rollback",
+    description="仅主人私聊可用：把技能/笔记的步骤与任务绑定回退到上一版本。",
+    parameters={
+        "type": "object",
+        "properties": {"note_id": {"type": "integer"}},
+        "required": ["note_id"],
+    },
+    timeout=5, max_chars=400, scope=("private",),
+)
+def learning_skill_rollback(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    try:
+        nid = int(args.get("note_id"))
+    except (TypeError, ValueError):
+        return "笔记编号不对。"
+    if not store.learning_store.rollback_skill(nid):
+        return "没有可回退的技能版本，或该笔记没有技能记录。"
+    return f"已把笔记 #{nid} 的技能回退到上一版本（状态回到 trial）。"
+
+
+@tool(
+    name="learning_skills",
+    description="仅主人私聊可用：查看结构化技能、绑定的任务模板名、版本与状态（draft/trial/validated/retired）。",
+    parameters={"type": "object", "properties": {}},
+    timeout=5, max_chars=2500, scope=("private",),
+)
+def learning_skills(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    rows = store.learning_store.list_skills(limit=50)
+    if not rows:
+        return "还没有结构化技能。"
+    lines = ["【结构化技能】"]
+    for r in rows:
+        lines.append(
+            f"- 笔记#{r.get('note_id')} [{r.get('status')} v{r.get('version')}] "
+            f"任务={','.join(r.get('task_names_list') or []) or '未绑定'}："
+            f"{str(r.get('when_to_use') or '')[:120]}"
+        )
+    return "\n".join(lines)[:2400]
+
+
+@tool(
     name="learning_dream_now",
     description=(
         "仅主人私聊可用：立即对最近活跃的一个群（或用 group_id 指定）做一次学习整理，"
