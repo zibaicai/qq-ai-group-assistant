@@ -36,6 +36,7 @@ _ALLOWED_TARGETS = {
     "style_samples": "style_samples", "image_index": "image_index",
     "shared_memories": "shared_memories",
     "learning_notes": "learning_notes",
+    "learning_research_tickets": "learning_research_tickets",
 }
 
 
@@ -136,7 +137,7 @@ def count_runs_since(since: float) -> int:
     with _LOCK:
         row = _CONN.execute(
             "SELECT COUNT(*) c FROM learning_runs WHERE assistant_id=? AND created>=?"
-            " AND trigger IN ('auto','manual')",
+            " AND trigger IN ('auto','manual','research')",
             (ASSISTANT_ID, float(since)),
         ).fetchone()
     return int(row["c"] or 0)
@@ -1527,3 +1528,141 @@ def summary(now: float | None = None) -> dict[str, Any]:
         "feedback_7d": {str(r["verdict"]): int(r["c"]) for r in recent_feedback},
         "running_trials": int(pending),
     }
+
+
+# ---------- controlled curiosity research tickets ----------
+
+def create_research_ticket(note_id: int, question: str = "",
+                            now: float | None = None) -> int | None:
+    note = get_note(int(note_id))
+    if not note or note.get("kind") != "interest" or note.get("status") != "candidate":
+        return None
+    with _LOCK:
+        exists = _CONN.execute(
+            "SELECT 1 FROM learning_research_tickets WHERE assistant_id=? AND note_id=?"
+            " AND status IN ('issued','approved','running') LIMIT 1", (ASSISTANT_ID, int(note_id)),
+        ).fetchone()
+    if exists:
+        return None
+    stamp = _now(now)
+    q = str(question or "").strip()[:500] or str(note.get("text") or "").strip()[:500]
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "INSERT INTO learning_research_tickets(assistant_id,note_id,question,status,created)"
+            " VALUES (?,?,?,?,?)", (ASSISTANT_ID, int(note_id), q, "issued", stamp),
+        )
+    return int(cur.lastrowid)
+
+
+def get_research_ticket(ticket_id: int) -> dict[str, Any] | None:
+    with _LOCK:
+        row = _CONN.execute(
+            "SELECT * FROM learning_research_tickets WHERE assistant_id=? AND id=?",
+            (ASSISTANT_ID, int(ticket_id)),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def list_research_tickets(*, status: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    where = ["assistant_id=?"]
+    params: list[Any] = [ASSISTANT_ID]
+    if status:
+        where.append("status=?")
+        params.append(str(status))
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT t.*, n.text AS note_text FROM learning_research_tickets t"
+            " LEFT JOIN learning_notes n ON n.id=t.note_id AND n.assistant_id=t.assistant_id"
+            " WHERE " + " AND ".join(f"t.{x}" if x == "assistant_id" else "t." + x for x in where)
+            + " ORDER BY t.id DESC LIMIT ?", params + [max(1, int(limit))],
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def approve_research_ticket(ticket_id: int, *, now: float | None = None) -> bool:
+    stamp = _now(now)
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "UPDATE learning_research_tickets SET status='approved', approved_at=?"
+            " WHERE assistant_id=? AND id=? AND status='issued'",
+            (stamp, ASSISTANT_ID, int(ticket_id)),
+        )
+    return bool(cur.rowcount)
+
+
+def cancel_research_ticket(ticket_id: int, *, now: float | None = None) -> bool:
+    stamp = _now(now)
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "UPDATE learning_research_tickets SET status='cancelled', finished_at=?,"
+            " error='cancelled_by_owner' WHERE assistant_id=? AND id=?"
+            " AND status IN ('issued','approved','running')",
+            (stamp, ASSISTANT_ID, int(ticket_id)),
+        )
+    return bool(cur.rowcount)
+
+
+def next_approved_research_ticket() -> dict[str, Any] | None:
+    with _LOCK:
+        row = _CONN.execute(
+            "SELECT * FROM learning_research_tickets WHERE assistant_id=? AND status='approved'"
+            " ORDER BY id ASC LIMIT 1", (ASSISTANT_ID,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def claim_research_ticket(ticket_id: int, *, now: float | None = None) -> bool:
+    stamp = _now(now)
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "UPDATE learning_research_tickets SET status='running', started_at=?"
+            " WHERE assistant_id=? AND id=? AND status='approved'",
+            (stamp, ASSISTANT_ID, int(ticket_id)),
+        )
+    return bool(cur.rowcount)
+
+
+def finish_research_ticket(ticket_id: int, status: str, *, result_note_id: int = 0,
+                            error: str = "", now: float | None = None) -> bool:
+    stamp = _now(now)
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "UPDATE learning_research_tickets SET status=?, finished_at=?, result_note_id=?, error=?"
+            " WHERE assistant_id=? AND id=? AND status='running'",
+            (str(status)[:40], stamp, int(result_note_id or 0), str(error or "")[:300],
+             ASSISTANT_ID, int(ticket_id)),
+        )
+    return bool(cur.rowcount)
+
+
+def add_research_run(ticket_id: int, action: str, *, query: str = "", url: str = "",
+                     status: str = "ok", detail: str = "", chars: int = 0, tokens: int = 0,
+                     now: float | None = None) -> int:
+    stamp = _now(now)
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "INSERT INTO learning_research_runs(assistant_id,ticket_id,action,query,url,status,"
+            "detail,chars,tokens,created) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (ASSISTANT_ID, int(ticket_id), str(action)[:40], str(query)[:300], str(url)[:1000],
+             str(status)[:40], str(detail)[:2000], int(chars), int(tokens), stamp),
+        )
+    return int(cur.lastrowid)
+
+
+def list_research_runs(ticket_id: int, *, limit: int = 50) -> list[dict[str, Any]]:
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT * FROM learning_research_runs WHERE assistant_id=? AND ticket_id=?"
+            " ORDER BY id ASC LIMIT ?", (ASSISTANT_ID, int(ticket_id), max(1, int(limit))),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def count_research_tickets_since(since: float) -> int:
+    with _LOCK:
+        row = _CONN.execute(
+            "SELECT COUNT(*) c FROM learning_research_tickets WHERE assistant_id=?"
+            " AND started_at IS NOT NULL AND started_at>=? AND status IN ('running','done','failed')",
+            (ASSISTANT_ID, float(since)),
+        ).fetchone()
+    return int(row["c"] or 0)

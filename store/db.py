@@ -694,6 +694,36 @@ CREATE TABLE IF NOT EXISTS learning_conflict_reviews (
 );
 CREATE INDEX IF NOT EXISTS idx_learning_conflict_reviews
     ON learning_conflict_reviews(assistant_id, created);
+CREATE TABLE IF NOT EXISTS learning_research_tickets (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id  TEXT NOT NULL DEFAULT '',
+    note_id       INTEGER NOT NULL,
+    question      TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL DEFAULT 'issued',
+    created       REAL NOT NULL,
+    approved_at   REAL,
+    started_at    REAL,
+    finished_at   REAL,
+    result_note_id INTEGER NOT NULL DEFAULT 0,
+    error         TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_learning_research_tickets
+    ON learning_research_tickets(assistant_id, status, id);
+CREATE TABLE IF NOT EXISTS learning_research_runs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id  TEXT NOT NULL DEFAULT '',
+    ticket_id     INTEGER NOT NULL,
+    action        TEXT NOT NULL DEFAULT '',
+    query         TEXT NOT NULL DEFAULT '',
+    url           TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL DEFAULT 'ok',
+    detail        TEXT NOT NULL DEFAULT '',
+    chars         INTEGER NOT NULL DEFAULT 0,
+    tokens        INTEGER NOT NULL DEFAULT 0,
+    created       REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_learning_research_runs
+    ON learning_research_runs(assistant_id, ticket_id, id);
 """
 
 with _CONN:

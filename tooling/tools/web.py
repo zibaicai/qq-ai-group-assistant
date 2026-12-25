@@ -125,11 +125,19 @@ def _build_opener(proxy: str):
     return netx.make_opener(proxy)
 
 
+def _safe_redirect(url: str) -> bool:
+    try:
+        host = urllib.parse.urlparse(url).hostname or ""
+        return bool(host) and not _is_private_host(host)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _get(url: str, timeout: float, proxy: str = ""):
     req = urllib.request.Request(
         url, headers={"User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9"}
     )
-    return netx.open_url(req, timeout=timeout, proxy=proxy)
+    return netx.open_url(req, timeout=timeout, proxy=proxy, redirect_check=_safe_redirect)
 
 
 def _reader_fetch(url: str, timeout: float = READER_TIMEOUT) -> str:

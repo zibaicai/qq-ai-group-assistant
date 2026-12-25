@@ -171,6 +171,19 @@ def register_tool(spec: Any, *, feature: str = "") -> None:
     _TOOLS.append(spec)
 
 
+def web_research_search(query: str) -> str:
+    """Lazy bridge for feature research: reuse the existing search service/quota."""
+    import search
+    return search.research(str(query or ""), freshness="any", group_id=0, user_id=0,
+                           turn_id="", raw_message="")
+
+
+def web_research_fetch(url: str) -> str:
+    """Lazy bridge for feature research: reuse the guarded web fetch implementation."""
+    from tooling.tools import web
+    return web.fetch_url(str(url or ""))
+
+
 def tools() -> list[Any]:
     return list(_TOOLS)
 

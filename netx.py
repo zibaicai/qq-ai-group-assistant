@@ -9,20 +9,30 @@
 """
 from __future__ import annotations
 
+import urllib.error
 import urllib.request
 
 
-def make_opener(proxy: str = "") -> urllib.request.OpenerDirector:
+def make_opener(proxy: str = "", redirect_check=None) -> urllib.request.OpenerDirector:
+    handlers: list[urllib.request.BaseHandler] = []
     if proxy:
-        return urllib.request.build_opener(
-            urllib.request.ProxyHandler({"http": proxy, "https": proxy})
-        )
-    # 传空 dict 是明确声明"没有代理"，可以覆盖系统代理设置
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    else:
+        # 传空 dict 是明确声明"没有代理"，可以覆盖系统代理设置
+        handlers.append(urllib.request.ProxyHandler({}))
+    if redirect_check is not None:
+        class _GuardedRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                if not redirect_check(newurl):
+                    raise urllib.error.URLError("blocked_redirect_host")
+                return super().redirect_request(req, fp, code, msg, headers, newurl)
+        handlers.append(_GuardedRedirect())
+    return urllib.request.build_opener(*handlers)
 
 
-def open_url(req: urllib.request.Request, timeout: float = 15, proxy: str = ""):
-    return make_opener(proxy).open(req, timeout=timeout)
+def open_url(req: urllib.request.Request, timeout: float = 15, proxy: str = "",
+             redirect_check=None):
+    return make_opener(proxy, redirect_check).open(req, timeout=timeout)
 
 
 def describe_env() -> dict:

@@ -1,6 +1,6 @@
 # ADR-0059：受控好奇研究 v1（设计稿，待实施）
 
-- 状态：Proposed
+- 状态：Accepted（v1 实施中）
 - 日期：2026-12-25
 - 相关：ADR-0044、ADR-0053、ADR-0058
 
@@ -42,5 +42,8 @@
 
 ## 当前状态
 
-尚未实现 ticket / research 运行器；本 ADR 先固定规则，下一步才是 schema 与最小
-适配器实现。当前好奇池只有每周内部提示 `learning_curiosity_runs`。
+已实现最小票据/运行器：`learning_research_tickets` / `learning_research_runs`、
+主人 request/approve/cancel/tickets 工具、host 学习 tick 执行、纯文本 LLM 总结、
+`writer_type='web_research'` candidate 与曝光升级排除。默认 `LEARNING_RESEARCH_ENABLED=0`，
+按主人配置开启；搜索复用 `feature_api` 桥接的现有 `search.research`/`web.fetch_url`，
+抓取 opener 增加重定向主机复检。v1 每个票据实际先执行 1 条搜索查询（上限配置为 3）。

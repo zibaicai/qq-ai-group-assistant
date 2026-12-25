@@ -10,7 +10,7 @@ from typing import Any
 import config
 import store
 
-from . import conflict_review, curiosity, dream, skill_extract
+from . import conflict_review, curiosity, dream, research, skill_extract
 
 _CORRECTION_RE = re.compile(
     r"(?:你|刚才|刚刚|这条|这个|答的|说的|上面).{0,10}(?:说错|答错|不对|错了|不是这样)"
@@ -106,6 +106,10 @@ def run_learning_tick(now: float | None = None) -> bool:
             curiosity.maybe_curiosity(stamp)
         except Exception as exc:  # noqa: BLE001
             print(f"[learning] 好奇探索调度失败：{type(exc).__name__}", flush=True)
+        try:
+            research.maybe_run_research(stamp)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[learning] 受控研究失败：{type(exc).__name__}", flush=True)
         try:
             store.learning_store.decay_notes(stamp)
             store.messages_store.cleanup_local(stamp)

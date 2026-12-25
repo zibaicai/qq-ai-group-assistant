@@ -5,10 +5,11 @@ import json
 import time
 from typing import Any
 
+import config
 import store
 from tooling.spec import ToolContext, tool
 
-from . import dream, reflection, skill_extract
+from . import dream, reflection, research, skill_extract
 
 _KIND_LABEL = {
     "observation": "观察", "hypothesis": "假设",
@@ -609,6 +610,91 @@ def learning_conflict_reviews(args: dict[str, Any], ctx: ToolContext) -> str:
     for r in rows:
         lines.append(f"- #{r.get('new_note_id')} vs #{r.get('old_note_id')} "
                      f"[{r.get('relation')}] {str(r.get('reason') or '')[:160]}")
+    return "\n".join(lines)[:1700]
+
+
+@tool(
+    name="learning_research_request",
+    description=(
+        "仅主人私聊可用：从一条 candidate interest 好奇笔记创建受控研究票据（issued）。"
+        "需要主人再 learning_research_approve 才会执行；第一版逐张票据批准。"
+    ),
+    parameters={"type": "object", "properties": {"note_id": {"type": "integer"}},
+                "required": ["note_id"]},
+    timeout=5, max_chars=500, scope=("private",),
+)
+def learning_research_request(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    if not getattr(config, "LEARNING_RESEARCH_ENABLED", False):
+        return "受控研究尚未启用（LEARNING_RESEARCH_ENABLED=0）。"
+    try:
+        nid = int(args.get("note_id"))
+    except (TypeError, ValueError):
+        return "笔记编号不对。"
+    tid = store.learning_store.create_research_ticket(nid)
+    if tid is None:
+        return "只能从 candidate interest 好奇笔记开票，且该笔记不能已有未完成票据。"
+    return f"已创建研究票据 #{tid}（issued）；确认后用 learning_research_approve({tid}) 批准。"
+
+
+@tool(
+    name="learning_research_approve",
+    description="仅主人私聊可用：批准一张 issued 研究票据；学习 tick 在预算内只读搜索/抓取并写 candidate 笔记。",
+    parameters={"type": "object", "properties": {"ticket_id": {"type": "integer"}},
+                "required": ["ticket_id"]},
+    timeout=5, max_chars=400, scope=("private",),
+)
+def learning_research_approve(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    if not getattr(config, "LEARNING_RESEARCH_ENABLED", False):
+        return "受控研究尚未启用（LEARNING_RESEARCH_ENABLED=0）。"
+    try:
+        tid = int(args.get("ticket_id"))
+    except (TypeError, ValueError):
+        return "票据编号不对。"
+    if not store.learning_store.approve_research_ticket(tid):
+        return "只有 issued 状态的票据可以批准（或编号不存在）。"
+    return f"已批准研究票据 #{tid}；下次学习 tick 会按预算执行并记录来源。"
+
+
+@tool(
+    name="learning_research_cancel",
+    description="仅主人私聊可用：取消 issued/approved/running 的研究票据；当前运行会在下一步检查前停止。",
+    parameters={"type": "object", "properties": {"ticket_id": {"type": "integer"}},
+                "required": ["ticket_id"]},
+    timeout=5, max_chars=300, scope=("private",),
+)
+def learning_research_cancel(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    try:
+        tid = int(args.get("ticket_id"))
+    except (TypeError, ValueError):
+        return "票据编号不对。"
+    if not store.learning_store.cancel_research_ticket(tid):
+        return "没有可取消的票据（或状态已结束）。"
+    return f"已取消研究票据 #{tid}。"
+
+
+@tool(
+    name="learning_research_tickets",
+    description="仅主人私聊可用：查看最近受控研究票据（状态/问题/结果笔记 id/错误）。",
+    parameters={"type": "object", "properties": {}},
+    timeout=5, max_chars=1800, scope=("private",),
+)
+def learning_research_tickets(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    rows = store.learning_store.list_research_tickets(limit=20)
+    if not rows:
+        return "还没有受控研究票据。"
+    lines = ["【受控研究票据（逐张批准）】"]
+    for r in rows:
+        lines.append(f"- #{r.get('id')} [{r.get('status')}] note#{r.get('note_id')} "
+                     f"结果笔记={r.get('result_note_id') or '-'}：{str(r.get('question') or '')[:110]}"
+                     + (f"（{str(r.get('error') or '')[:80]}）" if r.get("error") else ""))
     return "\n".join(lines)[:1700]
 
 
