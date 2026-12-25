@@ -1154,6 +1154,83 @@ def update_skill_extraction(note_id: int, *, when_to_use: str, steps: list[str],
     return bool(cur.rowcount)
 
 
+def skill_success_runs(note_id: int, *, limit: int = 8) -> list[dict[str, Any]]:
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT * FROM learning_skill_runs WHERE assistant_id=? AND skill_note_id=?"
+            " AND outcome='success' ORDER BY id DESC LIMIT ?",
+            (ASSISTANT_ID, int(note_id), max(1, int(limit))),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def skills_needing_trajectory_refinement(*, limit: int = 1,
+                                        now: float | None = None) -> list[dict[str, Any]]:
+    stamp = _now(now)
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT * FROM learning_skills WHERE assistant_id=? AND status='validated'"
+            " AND COALESCE(trajectory_refine_ok,0)=0"
+            " AND (trajectory_refined_at IS NULL OR trajectory_refined_at<=?)"
+            " ORDER BY updated ASC, id ASC",
+            (ASSISTANT_ID, stamp - 86400),
+        ).fetchall()
+    out = []
+    for r in rows:
+        runs = skill_success_runs(int(r["note_id"]), limit=20)
+        if len({str(x.get("task_name") or "") for x in runs if x.get("task_name")}) >= 2:
+            out.append(dict(r))
+            if len(out) >= max(1, int(limit)):
+                break
+    return out
+
+
+def refine_skill_structure(note_id: int, *, when_to_use: str, steps: list[str],
+                            required_tools: str = "", now: float | None = None) -> bool:
+    """Archive current version, update structured fields, preserve status/version increment."""
+    stamp = _now(now)
+    clean_steps = [str(s).strip() for s in steps if str(s).strip()]
+    if not clean_steps:
+        return False
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "SELECT * FROM learning_skills WHERE assistant_id=? AND note_id=?",
+            (ASSISTANT_ID, int(note_id)),
+        ).fetchone()
+        if not cur or str(cur["status"]) not in ("trial", "validated"):
+            return False
+        old = dict(cur)
+        _CONN.execute(
+            "INSERT INTO learning_skill_versions(assistant_id,skill_note_id,version,when_to_use,"
+            "steps_json,required_tools,task_names,created) VALUES (?,?,?,?,?,?,?,?)",
+            (ASSISTANT_ID, int(note_id), int(old.get("version") or 1),
+             str(old.get("when_to_use") or ""), str(old.get("steps_json") or "[]"),
+             str(old.get("required_tools") or ""), str(old.get("task_names") or "[]"), stamp),
+        )
+        _CONN.execute(
+            "UPDATE learning_skills SET when_to_use=?,steps_json=?,required_tools=?,"
+            " version=?, updated=?, trajectory_refined_at=?, trajectory_refine_ok=1"
+            " WHERE assistant_id=? AND note_id=?",
+            (str(when_to_use or old.get("when_to_use") or "")[:300],
+             json.dumps(clean_steps, ensure_ascii=False)[:4000],
+             str(required_tools or old.get("required_tools") or "")[:300],
+             int(old.get("version") or 1) + 1, stamp, stamp, ASSISTANT_ID, int(note_id)),
+        )
+    return True
+
+
+def mark_skill_refine_attempt(note_id: int, *, ok: bool = False,
+                              now: float | None = None) -> bool:
+    stamp = _now(now)
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "UPDATE learning_skills SET trajectory_refined_at=?, trajectory_refine_ok=?, updated=?"
+            " WHERE assistant_id=? AND note_id=? AND status='validated'",
+            (stamp, 1 if ok else 0, stamp, ASSISTANT_ID, int(note_id)),
+        )
+    return bool(cur.rowcount)
+
+
 def list_curiosities(*, limit: int = 20) -> list[dict[str, Any]]:
     """Interest-kind notes are the curiosity queue; never auto-injected."""
     return list_notes(kind="interest", limit=limit)
@@ -1194,6 +1271,30 @@ def list_curiosity_runs(*, limit: int = 10) -> list[dict[str, Any]]:
             (ASSISTANT_ID, max(1, int(limit))),
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def set_curiosity_status(run_id: int, status: str, *, now: float | None = None) -> dict[str, Any] | None:
+    if status not in ("ready", "done", "not_interested", "snoozed"):
+        return None
+    stamp = _now(now)
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "UPDATE learning_curiosity_runs SET status=? WHERE id=? AND assistant_id=?",
+            (str(status), int(run_id), ASSISTANT_ID),
+        )
+        if not cur.rowcount:
+            return None
+        row = _CONN.execute(
+            "SELECT * FROM learning_curiosity_runs WHERE id=? AND assistant_id=?",
+            (int(run_id), ASSISTANT_ID),
+        ).fetchone()
+        if status == "not_interested" and row:
+            _CONN.execute(
+                "UPDATE learning_notes SET status='dormant', dormant_until=?, updated=?"
+                " WHERE id=? AND assistant_id=? AND kind='interest' AND status='candidate'",
+                (stamp + 30 * 86400, stamp, int(row["note_id"]), ASSISTANT_ID),
+            )
+    return dict(row) if row else None
 
 
 def weekly_digest(now: float | None = None) -> dict[str, Any]:

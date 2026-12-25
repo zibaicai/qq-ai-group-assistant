@@ -513,6 +513,43 @@ def main() -> None:
             llm.chat_text = old_chat
         print("  自动 draft → 结构化 steps/when/tools，仍不绑定任务、不 validated OK")
 
+        print("== 15b. 已验证技能按多任务成功轨迹再提炼 ==")
+        refine_note = store.learning_store.add_note(
+            kind="procedure", text="轨迹提炼测试：先检查，再执行，最后核对退出码",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="candidate", now=NOW + 9250,
+        )
+        assert store.learning_store.add_link(refine_note, "group_log", seed_ids[0], quote="你刚才回答太长了")
+        assert store.learning_store.start_trial(refine_note, now=NOW + 9251)
+        assert store.learning_store.prepare_skill(
+            refine_note, ["refine_a", "refine_b"], when_to_use="原条件",
+            steps=["原步骤"], now=NOW + 9252,
+        )
+        store.learning_store.record_task_outcome("refine_a", 200, True, now=NOW + 9253)
+        store.learning_store.record_task_outcome("refine_b", 201, True, now=NOW + 9254)
+        store.learning_store.refresh_trials(now=NOW + 9255)
+        store.learning_store.refresh_skills(now=NOW + 9256)
+        assert store.learning_store.get_skill(refine_note)["status"] == "validated"
+        old_chat = llm.chat_text
+
+        def fake_refine_chat(payload, *, fallback_max_tokens=0):
+            return json.dumps({"when_to_use": "新条件", "steps": ["轨迹步骤1", "轨迹步骤2"],
+                               "required_tools": ["local_task_run"]}, ensure_ascii=False), {"usage": {"total_tokens": 55}}
+
+        llm.chat_text = fake_refine_chat
+        try:
+            ref = learning_skill_extract.refine_from_trajectories(refine_note, now=NOW + 9257, force=True)
+            assert ref["status"] == "ok" and len(ref["steps"]) == 2, ref
+            rsk = store.learning_store.get_skill(refine_note)
+            assert rsk["status"] == "validated" and rsk["version"] == 2
+            assert rsk["trajectory_refine_ok"] == 1
+            assert json.loads(rsk["steps_json"]) == ["轨迹步骤1", "轨迹步骤2"]
+            assert rsk["when_to_use"] == "新条件"
+            assert learning_skill_extract.refine_from_trajectories(refine_note, now=NOW + 9258)["status"] == "skipped"
+        finally:
+            llm.chat_text = old_chat
+        print("  成功轨迹 → 新步骤/版本+1，保持 validated、不自动改任务绑定 OK")
+
         print("== 16. 好奇队列受控探索调度：低频内部提示、不触发动作 ==")
         from features.learning import curiosity as learning_curiosity
         old_chat = llm.chat_text
@@ -534,6 +571,12 @@ def main() -> None:
             assert len(calls) == 1
             assert "好奇探索提示" in learning_tool.learning_curiosity_prompts.handler({}, owner)
             assert store.learning_store.count_runs_by_trigger("curiosity_prompt", 0) >= 1
+            prompt_id = int(runs[0]["id"])
+            assert "not_interested" in learning_tool.learning_curiosity_feedback.handler(
+                {"run_id": prompt_id, "status": "not_interested"}, owner
+            )
+            assert store.learning_store.get_note(curiosity)["status"] == "dormant"
+            assert store.learning_store.list_curiosity_runs(limit=1)[0]["status"] == "not_interested"
         finally:
             llm.chat_text = old_chat
         print("  每周一提示/无工具动作/仅候选清单 OK")

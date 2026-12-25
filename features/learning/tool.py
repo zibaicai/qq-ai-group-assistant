@@ -389,6 +389,32 @@ def learning_skill_extract(args: dict[str, Any], ctx: ToolContext) -> str:
 
 
 @tool(
+    name="learning_skill_refine",
+    description=(
+        "仅主人私聊可用：根据一条已验证技能的最近成功任务轨迹，让 LLM 再提炼一版"
+        "步骤/适用条件。会归档旧版本并递增版本，但保持原 trial/validated 状态，不自动改任务绑定。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"note_id": {"type": "integer"}},
+        "required": ["note_id"],
+    },
+    timeout=90, max_chars=500, scope=("private",),
+)
+def learning_skill_refine(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    try:
+        nid = int(args.get("note_id"))
+    except (TypeError, ValueError):
+        return "笔记编号不对。"
+    res = skill_extract.refine_from_trajectories(nid, force=True)
+    if res.get("status") == "ok":
+        return f"已按成功任务轨迹重提炼技能 #{nid}：{len(res.get('steps') or [])} 步，版本 +1。"
+    return "没有足够成功任务轨迹或当前技能状态不可提炼。"
+
+
+@tool(
     name="learning_curiosities",
     description="仅主人私聊可用：查看助手的兴趣/好奇队列（interest 类笔记，只供以后探索，不会自动注入或触发对外动作）。",
     parameters={"type": "object", "properties": {}},
@@ -420,6 +446,36 @@ def learning_curiosity_prompts(args: dict[str, Any], ctx: ToolContext) -> str:
         lines.append(f"- #{r.get('id')} [{time.strftime('%m-%d', time.localtime(float(r.get('created') or 0)))}] "
                      f"{str(r.get('prompt') or '')[:240]}")
     return "\n".join(lines)[:1400]
+
+
+@tool(
+    name="learning_curiosity_feedback",
+    description=(
+        "仅主人私聊可用：标记一条好奇探索提示为 done / not_interested / snoozed / ready。"
+        "not_interested 会让对应兴趣候选休眠；不自动执行任务或对外动作。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "run_id": {"type": "integer"},
+            "status": {"type": "string", "enum": ["ready", "done", "not_interested", "snoozed"]},
+        },
+        "required": ["run_id", "status"],
+    },
+    timeout=5, max_chars=300, scope=("private",),
+)
+def learning_curiosity_feedback(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    try:
+        rid = int(args.get("run_id"))
+    except (TypeError, ValueError):
+        return "提示编号不对。"
+    status = str(args.get("status") or "").strip()
+    res = store.learning_store.set_curiosity_status(rid, status)
+    if not res:
+        return "没有这条好奇提示或状态不对。"
+    return f"已把好奇提示 #{rid} 标记为 {status}。"
 
 
 @tool(

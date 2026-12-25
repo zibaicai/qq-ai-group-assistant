@@ -708,6 +708,12 @@ if "extracted_at" not in _ls_cols:
 if "extracted_ok" not in _ls_cols:
     with _LOCK, _CONN:
         _CONN.execute("ALTER TABLE learning_skills ADD COLUMN extracted_ok INTEGER NOT NULL DEFAULT 0")
+if "trajectory_refined_at" not in _ls_cols:
+    with _LOCK, _CONN:
+        _CONN.execute("ALTER TABLE learning_skills ADD COLUMN trajectory_refined_at REAL")
+if "trajectory_refine_ok" not in _ls_cols:
+    with _LOCK, _CONN:
+        _CONN.execute("ALTER TABLE learning_skills ADD COLUMN trajectory_refine_ok INTEGER NOT NULL DEFAULT 0")
 _sh_cols = {r["name"] for r in _CONN.execute("PRAGMA table_info(assistant_self_history)").fetchall()}
 if "actor_type" not in _sh_cols:
     with _LOCK, _CONN:

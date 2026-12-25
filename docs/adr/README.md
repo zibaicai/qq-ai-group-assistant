@@ -57,5 +57,6 @@
 | [0051](0051-unified-learning-recall.md) | 学习笔记并入统一召回块（learning_recall provider，不再独立 slot） | Accepted |
 | [0052](0052-skill-draft-extraction.md) | 技能草稿自动结构化提炼（LLM JSON → draft，不绑任务/不 validated） | Accepted |
 | [0053](0053-curiosity-scheduler.md) | 好奇队列受控探索调度（每周内部提示，无工具/无对外动作） | Accepted |
+| [0054](0054-skill-trajectory-refine-and-curiosity-feedback.md) | 成功任务轨迹再提炼（保留验证状态/版本）+ 好奇提示主人反馈 | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

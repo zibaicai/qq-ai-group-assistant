@@ -91,6 +91,10 @@ def run_learning_tick(now: float | None = None) -> bool:
         except Exception as exc:  # noqa: BLE001
             print(f"[learning] 技能草稿提炼失败：{type(exc).__name__}", flush=True)
         try:
+            skill_extract.maybe_refine_validated(stamp)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[learning] 技能轨迹提炼失败：{type(exc).__name__}", flush=True)
+        try:
             curiosity.maybe_curiosity(stamp)
         except Exception as exc:  # noqa: BLE001
             print(f"[learning] 好奇探索调度失败：{type(exc).__name__}", flush=True)

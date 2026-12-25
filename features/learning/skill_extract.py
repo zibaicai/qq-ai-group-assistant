@@ -11,6 +11,12 @@ import llm
 import store
 
 _TRIGGER = "skill_extract"
+_TRIGGER_REFINE = "skill_refine"
+_SYSTEM_REFINE = """你是小蓝鱼的技能复盘整理器。根据一条已经通过两个不同 task_name 成功验证的
+procedure 技能，以及这些本地任务的真实执行轨迹（任务名、退出码、stdout/stderr 摘要），
+提出一版更具体、可复用的步骤与适用条件。只依据材料，不要新增未出现过的工具权限、
+命令或秘密；只输出严格 JSON：{"when_to_use":"...","steps":["..."],"required_tools":["..."]}。
+steps 1–6 条，每条 4–100 字；不要输出 Markdown。"""
 _SYSTEM = """你是小蓝鱼的学习整理子程序，要把一条“procedure 软经验”整理成简短可执行技能草稿。
 只依据材料，不要编造具体工具权限、命令、秘密或经历；不要改自我/价值观/规则。
 只输出严格 JSON，不要 Markdown：
@@ -154,3 +160,89 @@ def maybe_extract(now: float | None = None) -> int:
         return 0
     result = extract_skill_draft(int(drafts[0]["note_id"]), now=stamp)
     return 1 if result.get("status") in ("ok", "empty", "error") else 0
+
+
+def refine_from_trajectories(note_id: int, *, now: float | None = None,
+                              force: bool = False) -> dict[str, Any]:
+    stamp = time.time() if now is None else float(now)
+    skill = store.learning_store.get_skill(int(note_id))
+    if not skill or skill.get("status") not in ("trial", "validated"):
+        return {"status": "skipped", "reason": "not_a_verified_skill"}
+    if bool(skill.get("trajectory_refine_ok")) and not force:
+        return {"status": "skipped", "reason": "already_refined"}
+    runs = store.learning_store.skill_success_runs(int(note_id), limit=8)
+    names = {str(x.get("task_name") or "") for x in runs if x.get("task_name")}
+    if len(names) < 2:
+        return {"status": "skipped", "reason": "need_two_distinct_success_tasks"}
+    lines = [
+        "procedure 笔记：" + str((store.learning_store.get_note(int(note_id)) or {}).get("text") or ""),
+        "当前 when_to_use：" + str(skill.get("when_to_use") or ""),
+        "当前 steps：" + str(skill.get("steps_json") or "[]"),
+        "已验证任务：" + "、".join(sorted(names)),
+        "成功轨迹摘要：",
+    ]
+    for run in runs[:6]:
+        line = f"- {run.get('task_name')} outcome={run.get('outcome')}"
+        local = store.local_tasks_store.get_run(
+            int(run.get("local_task_run_id") or 0),
+            assistant_id=store.learning_store.ASSISTANT_ID,
+        )
+        if local:
+            line += (f" status={local.get('status')} exit={local.get('exit_code')}"
+                     f" stdout={str(local.get('stdout_excerpt') or '')[:240]}"
+                     f" stderr={str(local.get('stderr_excerpt') or '')[:120]}")
+        lines.append(line)
+    started = time.time()
+    try:
+        raw, data = llm.chat_text({
+            "model": config.DEEPSEEK_MODEL,
+            "messages": [{"role": "system", "content": _SYSTEM_REFINE},
+                         {"role": "user", "content": "\n".join(lines)}],
+            "temperature": 0.2, "max_tokens": 600,
+        }, fallback_max_tokens=1200)
+        when, steps, tools, _ok = _validated(_parse(raw))
+        if not when:
+            when = str(skill.get("when_to_use") or "")[:120]
+        if not steps:
+            raise ValueError("empty_steps")
+        if not store.learning_store.refine_skill_structure(
+            int(note_id), when_to_use=when, steps=steps,
+            required_tools="，".join(tools) or str(skill.get("required_tools") or ""), now=stamp,
+        ):
+            return {"status": "skipped", "reason": "skill_changed"}
+    except Exception as exc:  # noqa: BLE001
+        try:
+            store.learning_store.mark_skill_refine_attempt(int(note_id), ok=False, now=stamp)
+            store.learning_store.add_run(
+                0, trigger=_TRIGGER_REFINE, window_start=stamp, window_end=stamp, status="error",
+                error=type(exc).__name__, now=stamp, sources=f"learning_skill:{int(note_id)}",
+                model_calls=1, duration_ms=int((time.time() - started) * 1000), notes_touched=1,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        print(f"[learning] 技能轨迹提炼失败 #{note_id}: {type(exc).__name__}", flush=True)
+        return {"status": "error"}
+    usage = data.get("usage") if isinstance(data, dict) else {}
+    tokens = int((usage or {}).get("total_tokens") or 0) if isinstance(usage, dict) else 0
+    store.learning_store.add_run(
+        0, trigger=_TRIGGER_REFINE, window_start=stamp, window_end=stamp, status="ok",
+        summary=f"steps={len(steps)}", now=stamp, sources=f"learning_skill:{int(note_id)}",
+        model_calls=1, tokens_used=tokens, duration_ms=int((time.time() - started) * 1000),
+        notes_touched=1,
+    )
+    return {"status": "ok", "note_id": int(note_id), "steps": steps, "when_to_use": when,
+            "required_tools": tools}
+
+
+def maybe_refine_validated(now: float | None = None) -> int:
+    if not config.LEARNING_ENABLED:
+        return 0
+    stamp = time.time() if now is None else float(now)
+    cap = int(getattr(config, "LEARNING_SKILL_REFINE_MAX_PER_DAY", 2))
+    if store.learning_store.count_runs_by_trigger(_TRIGGER_REFINE, stamp - 86400) >= max(0, cap):
+        return 0
+    skills = store.learning_store.skills_needing_trajectory_refinement(limit=1, now=stamp)
+    if not skills:
+        return 0
+    result = refine_from_trajectories(int(skills[0]["note_id"]), now=stamp)
+    return 1 if result.get("status") in ("ok", "error") else 0
