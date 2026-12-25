@@ -143,11 +143,13 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
         core_items = []
     self_block = self_profile.render_block()
     recalled_history = ""
-    if text and (scene.group_context or is_owner):
+    if text:
         try:
             recalled_history = memory_activation.recall_block(
                 group_id, text, cross_scene=bool(not scene.group_context and is_owner),
-                user_id=user_id,
+                user_id=user_id, turn_id=turn_id, injection_id=injection_id,
+                scene_type=scene_type or scene.key, session_id=session_id,
+                allow_memory=bool(scene.group_context or is_owner),
             )
         except Exception as exc:  # noqa: BLE001
             print(f"[recall] activation unavailable: {type(exc).__name__}", flush=True)

@@ -54,5 +54,6 @@
 | [0048](0048-local-task-runner-v1.md) | 受限本机任务执行器 v1（local 主人、固定模板、无 shell、审计） | Accepted |
 | [0049](0049-skill-task-validation.md) | 技能任务结果验证 v1（task_result → validated；连续失败退役/版本回滚） | Accepted |
 | [0050](0050-learning-maintenance-and-curiosity.md) | 学习维护、自动技能草稿与好奇队列（近似去重/矛盾暂停/周摘要） | Accepted |
+| [0051](0051-unified-learning-recall.md) | 学习笔记并入统一召回块（learning_recall provider，不再独立 slot） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

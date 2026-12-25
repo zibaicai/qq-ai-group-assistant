@@ -449,6 +449,29 @@ def main() -> None:
         assert "new_notes_7d" in digest and "skills" in digest and "feedback_7d" in digest
         assert "学习成长周摘要" in learning_tool.learning_digest.handler({}, owner)
         print("  近似候选/矛盾链接/主人裁决/自动草稿/好奇/周摘要 OK")
+
+        print("== 14. 学习笔记并入 memory_activation 统一召回块 ==")
+        import feature_api
+        import memory_activation
+        feature_api.ensure_loaded()
+        unified = store.learning_store.add_note(
+            kind="observation", text="统一检索唯一词uniquexyz：软经验应经自动回忆块进入",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="active", now=NOW + 9100,
+        )
+        assert store.learning_store.add_link(unified, "group_log", seed_ids[0], quote="你刚才回答太长了")
+        out = memory_activation.recall_block(
+            GID, "uniquexyz 是什么？", turn_id="turn-unified", injection_id="inj-unified",
+            scene_type="group", session_id="", now=NOW + 9101,
+        )
+        assert "软经验" in out and "uniquexyz" in out, out
+        rows = store._CONN.execute(
+            "SELECT * FROM learning_injections WHERE turn_id=?", ("turn-unified",)
+        ).fetchall()
+        assert rows and all(r["status"] == "pending" for r in rows)
+        assert store.learning_store.confirm_turn_exposed("turn-unified", reply_id="reply-unified",
+                                                         now=NOW + 9102) >= 1
+        print("  memory_activation → learning_recall provider → 注入归因 OK")
     finally:
         llm.chat_text = old_chat_text
         learning_dream._state.clear()

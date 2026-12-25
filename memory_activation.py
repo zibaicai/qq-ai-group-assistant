@@ -11,6 +11,7 @@ import re
 import time
 from typing import Any
 
+import feature_api
 import memory_recall
 
 _CUE_RE = re.compile(
@@ -77,12 +78,36 @@ def _search(keyword: str, group_id: int | None, limit: int = 8,
         return []
 
 
-def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
-                 user_id: int | None = None, now: float | None = None) -> str:
-    """返回要注入的候选记忆块；没有线索或没有匹配时返回空字符串。"""
-    if not has_recall_cue(text):
+def _learning_recall_block(group_id: int, text: str, *, cross_scene: bool = False,
+                           user_id: int | None = None, now: float | None = None,
+                           turn_id: str = "", injection_id: str = "",
+                           scene_type: str = "", session_id: str = "") -> str:
+    try:
+        items = feature_api.collect(
+            "learning_recall", None, group_id=int(group_id), text=text,
+            user_id=int(user_id or 0), now=float(now if now is not None else time.time()),
+            turn_id=str(turn_id or ""), injection_id=str(injection_id or ""),
+            scene_type=str(scene_type or "group"), session_id=str(session_id or ""),
+            cross_scene=bool(cross_scene),
+        )
+    except Exception:  # noqa: BLE001
         return ""
+    return "\n".join(str(x) for x in items if isinstance(x, str) and x.strip())
+
+
+def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
+                 user_id: int | None = None, now: float | None = None,
+                 turn_id: str = "", injection_id: str = "", scene_type: str = "",
+                 session_id: str = "", allow_memory: bool = True) -> str:
+    """返回要注入的候选记忆块；学习笔记通过 learning_recall provider 并入同块。"""
     stamp = time.time() if now is None else float(now)
+    learning_text = _learning_recall_block(
+        group_id, text, cross_scene=cross_scene, user_id=user_id, now=stamp,
+        turn_id=turn_id, injection_id=injection_id, scene_type=scene_type,
+        session_id=session_id,
+    )
+    if not allow_memory or not has_recall_cue(text):
+        return learning_text
     rel_start, rel_end = memory_recall.relative_range_from_text(text, now=stamp)
     terms = extract_terms(text)
     if not terms and rel_start is None:
@@ -120,7 +145,7 @@ def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
             item = matched.setdefault(key, {"hit": hit, "terms": set(), "weight": weights.get(source, 1.0)})
             item["terms"].add(term or "__date_range__")
     if not matched:
-        return ""
+        return learning_text
     ranked = sorted(
         matched.values(),
         key=lambda x: (
@@ -130,7 +155,7 @@ def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
         reverse=True,
     )[:4]
     lines = memory_recall.render_memory_hits([x["hit"] for x in ranked])
-    return (
+    memory_text = (
         "【自动回忆·候选记忆】\n"
         "以下是根据当前消息线索从当前场景记忆和助手自己的可分享记忆中检索出的候选，"
         "可能只部分相关：\n"
@@ -138,3 +163,4 @@ def recall_block(group_id: int, text: str, *, cross_scene: bool = False,
         + "\n可分享记忆已去掉来源场景，只能作为二手见闻/经验，不能声称亲历，"
           "也不要补写来源群、来源人或原话；需要更准确的内容可用历史检索工具回查。"
     )
+    return memory_text + ("\n\n" + learning_text if learning_text else "")

@@ -21,7 +21,7 @@ def main() -> None:
     print("  ", keys)
     assert keys == ["rules", "canon", "self", "learned_rules", "group_profile", "core", "milestones", "lessons",
                     "group_meta", "owner", "diary", "recent_images", "group_facts", "recalled_history",
-                    "learning_notes", "local_tasks", "user_facts", "member_card",
+                    "local_tasks", "user_facts", "member_card",
                     "lexicon", "social", "stickers", "reflection", "address_rules", "style"], "块顺序不对"
 
     print("== 2. 空上下文只出必要块 ==")
