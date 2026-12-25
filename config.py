@@ -76,6 +76,7 @@ BOT_NICKS = env("BOT_NICKS", "小蓝鱼,小肥鱼" if TRANSPORT == "onebot" else
 IMAGE_CACHE_MB = env_int("IMAGE_CACHE_MB", 64)          # 图片内存缓存总预算
 IMAGE_CACHE_TTL = env_int("IMAGE_CACHE_TTL", 1800)      # 图片内存缓存保留秒数
 IMAGE_VIEW_PER_MIN = env_int("IMAGE_VIEW_PER_MIN", 6)   # 每群每分钟看图次数
+IMAGE_INDEX_MAX_PER_MESSAGE = env_int("IMAGE_INDEX_MAX_PER_MESSAGE", 12)  # 单条消息最多索引图片
 IMAGE_FOLLOWUP_SEC = env_int("IMAGE_FOLLOWUP_SEC", 90)  # 同一人发图后自动带图的窗口
 IMAGE_EVICT_MEM_PCT = env_int("IMAGE_EVICT_MEM_PCT", 85)
 IMAGE_EVICT_DISK_PCT = env_int("IMAGE_EVICT_DISK_PCT", 85)

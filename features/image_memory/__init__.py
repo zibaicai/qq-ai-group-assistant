@@ -10,3 +10,4 @@ from . import tool as toolmod
 def register() -> None:
     service.register()
     feature_api.register_tool(toolmod.view_image, feature="image_memory")
+    feature_api.register_tool(toolmod.search_images, feature="image_memory")

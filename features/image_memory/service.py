@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 
+import config
 import feature_api
 import store
 
@@ -30,7 +31,8 @@ def on_message(*, group_id, user_id, nick, images, log_id=0, **_kw) -> None:
     if not log_id or not images:
         return
     try:
-        for url in images[:6]:
+        cap = max(1, int(getattr(config, "IMAGE_INDEX_MAX_PER_MESSAGE", 12)))
+        for url in images[:cap]:
             store.image_index_store.add(
                 group_id, log_id, user_id, nick, url, kind="image",
             )

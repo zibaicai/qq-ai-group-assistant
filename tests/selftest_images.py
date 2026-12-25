@@ -150,6 +150,28 @@ def main() -> None:
         vision.reset_rate()
     print("  ", a)
 
+    print("== 10. 单条 9 图完整索引 + search_images 回查 ==")
+    clean()
+    from features.image_memory import service as image_service
+    from features.image_memory import tool as itools
+    from tooling.spec import ToolContext
+    mid9 = gl.add(GID, UID, "小明", "user", "[图片×9]", kind="image", now=NOW + 600)
+    urls9 = [f"https://example.com/set-{i}.jpg" for i in range(9)]
+    image_service.on_message(group_id=GID, user_id=UID, nick="小明",
+                             images=urls9, log_id=mid9)
+    rows9 = ii.recent(GID, 20)
+    assert len(rows9) == 9, len(rows9)
+    assert {r["url"] for r in rows9} == set(urls9)
+    found9 = ii.search_meta(GID, message_id=mid9, limit=20)
+    assert len(found9) == 9 and [r["id"] for r in found9] == sorted(r["id"] for r in found9)
+    assert len(ii.search_meta(GID, nick="小明", since=time.time() - 100, limit=20)) == 9
+    ctx9 = ToolContext(group_id=GID, user_id=UID, nick="小明")
+    out9 = itools.search_images.handler({"message_id": mid9}, ctx9)
+    assert "【图片索引回查】" in out9
+    assert all(f"#{r['id']}" in out9 for r in found9)
+    assert itools.search_images.handler({"message_id": mid9 - 9999}, ctx9) == "这个群、这个范围内没有找到图片记录。"
+    print("  on_message 索引全部 9 张；按消息号/昵称/时间回查返回编号 OK")
+
     clean()
     print("\n自检通过。")
 

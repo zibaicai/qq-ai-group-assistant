@@ -48,6 +48,33 @@ def recent(group_id: int, limit: int = 10,
     return [dict(r) for r in rows]
 
 
+def search_meta(group_id: int, *, message_id: int | None = None, nick: str = "",
+                since: float | None = None, until: float | None = None,
+                limit: int = 20, assistant_id: str | None = None) -> list[dict[str, Any]]:
+    """按消息号/发送者/时间回查当前群图片索引（只读元数据）。"""
+    where = ["assistant_id=?", "group_id=?"]
+    params: list[Any] = [_aid(assistant_id), int(group_id)]
+    if message_id is not None:
+        where.append("msg_id=?")
+        params.append(int(message_id))
+    nk = str(nick or "").strip()
+    if nk:
+        where.append("nick LIKE ?")
+        params.append(f"%{nk}%")
+    if since is not None:
+        where.append("created>=?")
+        params.append(float(since))
+    if until is not None:
+        where.append("created<=?")
+        params.append(float(until))
+    order = "id ASC" if message_id is not None else "created DESC, id DESC"
+    sql = ("SELECT * FROM image_index WHERE " + " AND ".join(where)
+           + " ORDER BY " + order + " LIMIT ?")
+    with _LOCK:
+        rows = _CONN.execute(sql, params + [max(1, min(int(limit), 50))]).fetchall()
+    return [dict(r) for r in rows]
+
+
 def find_recent_by_url(group_id: int, url: str, *, within: float = 120.0,
                        now: float | None = None,
                        assistant_id: str | None = None) -> dict[str, Any] | None:
