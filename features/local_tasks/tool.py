@@ -12,6 +12,12 @@ def _fail_text(res: dict[str, Any]) -> str:
     status = str(res.get("status") or "")
     err = str(res.get("error") or "")
     if status == "disabled":
+        if err == "host_token_required":
+            return "本机任务未启用：必须先配置非空 HOST_API_TOKEN，否则本机接口可被任意本机程序调用。"
+        if err == "workspace_sensitive_path":
+            return "本机任务未启用：工作区不能是助手仓库/数据目录的子树或父目录，也不能包含密钥文件。"
+        if err == "workspace_too_broad":
+            return "本机任务未启用：工作区不能是磁盘根目录。"
         return "本机任务能力未启用或未配置（需要主人配置 local_tasks.json 并开启 LOCAL_TASKS_ENABLED）。"
     if status == "busy":
         return "已有一个本机任务在运行，任务按串行执行，请稍后再试。"

@@ -15,7 +15,7 @@ from tooling.spec import ToolContext
 
 def main() -> None:
     old = {k: getattr(config, k) for k in (
-        "LOCAL_TASKS_ENABLED", "LOCAL_TASK_CONFIG",
+        "LOCAL_TASKS_ENABLED", "LOCAL_TASK_CONFIG", "HOST_API_TOKEN",
     )}
     store._CONN.execute("DELETE FROM local_task_runs WHERE turn_id LIKE 'selftest-local-tasks:%'")
     store._CONN.commit()
@@ -43,6 +43,7 @@ def main() -> None:
             }, ensure_ascii=False), encoding="utf-8")
             config.LOCAL_TASKS_ENABLED = True
             config.LOCAL_TASK_CONFIG = str(cfg_path)
+            config.HOST_API_TOKEN = "selftest-local-task-token"
             okctx = ToolContext(is_owner=True, scene_type="local", user_id=101, turn_id="selftest-local-tasks:1")
             qqctx = ToolContext(is_owner=True, scene_type="c2c", user_id=101, turn_id="selftest-local-tasks:qq")
             badctx = ToolContext(is_owner=False, scene_type="local", user_id=102, turn_id="selftest-local-tasks:2")
@@ -84,9 +85,34 @@ def main() -> None:
             names = runner.describe_tasks()["tasks"]
             assert "echo_ok" in names and not any("SELFTEST" in n for n in names)
             print("  disabled/审计/模板摘要 OK")
+
+            print("== 4. token 前提与工作区敏感路径拒绝 ==")
+            config.HOST_API_TOKEN = ""
+            cfg_bad, err_bad = runner._load()
+            assert cfg_bad is None and err_bad == "host_token_required", err_bad
+            assert "HOST_API_TOKEN" in tool.local_task_run.handler({"task_name": "echo_ok"}, okctx)
+            config.HOST_API_TOKEN = "selftest-local-task-token"
+            original_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            for label, bad in (
+                ("repo", pathlib.Path(config.BASE_DIR)),
+                ("data", pathlib.Path(config.DATA_DIR)),
+                ("repo_subdir", pathlib.Path(config.BASE_DIR) / "tests"),
+            ):
+                bad_path = root / f"bad-workspace-{label}.json"
+                bad_cfg = dict(original_cfg, workspace_root=str(bad))
+                bad_path.write_text(json.dumps(bad_cfg, ensure_ascii=False), encoding="utf-8")
+                config.LOCAL_TASK_CONFIG = str(bad_path)
+                loaded, err = runner._load()
+                assert loaded is None and err == "workspace_sensitive_path", (label, err)
+                assert "工作区不能是" in tool.local_task_run.handler({"task_name": "echo_ok"}, okctx)
+            config.LOCAL_TASK_CONFIG = str(cfg_path)
+            loaded, err = runner._load()
+            assert loaded is not None and not err, err
+            print("  HOST_API_TOKEN 为空禁用；repo/data/子目录工作区拒绝 OK")
     finally:
         config.LOCAL_TASKS_ENABLED = old["LOCAL_TASKS_ENABLED"]
         config.LOCAL_TASK_CONFIG = old["LOCAL_TASK_CONFIG"]
+        config.HOST_API_TOKEN = old["HOST_API_TOKEN"]
         with store._LOCK, store._CONN:
             store._CONN.execute("DELETE FROM local_task_runs WHERE turn_id LIKE 'selftest-local-tasks:%'")
     print("\n自检通过。")

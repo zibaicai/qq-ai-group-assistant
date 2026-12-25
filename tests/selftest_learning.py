@@ -38,6 +38,8 @@ def _clean() -> None:
                             (store.learning_store.ASSISTANT_ID,))
         store._CONN.execute("DELETE FROM learning_conflict_reviews WHERE assistant_id=?",
                             (store.learning_store.ASSISTANT_ID,))
+        store._CONN.execute("DELETE FROM local_task_runs WHERE assistant_id=?",
+                            (store.learning_store.ASSISTANT_ID,))
         store._CONN.execute("DELETE FROM group_log WHERE group_id=?", (GID,))
         store._CONN.execute("DELETE FROM learning_leases WHERE name LIKE 'selftest:%' ")
 
@@ -567,14 +569,28 @@ def main() -> None:
             refine_note, ["refine_a", "refine_b"], when_to_use="原条件",
             steps=["原步骤"], now=NOW + 9252,
         )
-        store.learning_store.record_task_outcome("refine_a", 200, True, now=NOW + 9253)
-        store.learning_store.record_task_outcome("refine_b", 201, True, now=NOW + 9254)
+        rid_a = store.local_tasks_store.record_run(
+            task_name="refine_a", argv=[], cwd="", exit_code=0, timed_out=False,
+            duration_ms=7, stdout="TOPSECRET_STDOUT_SHOULD_NOT_ENTER_LLM",
+            stderr="TOPSECRET_STDERR_SHOULD_NOT_ENTER_LLM", status="ok",
+            assistant_id=store.learning_store.ASSISTANT_ID, now=NOW + 9252.1,
+        )
+        rid_b = store.local_tasks_store.record_run(
+            task_name="refine_b", argv=[], cwd="", exit_code=0, timed_out=False,
+            duration_ms=9, stdout="ANOTHER_SECRET_OUTPUT", stderr="ANOTHER_SECRET_ERR",
+            status="ok", assistant_id=store.learning_store.ASSISTANT_ID, now=NOW + 9252.2,
+        )
+        store.learning_store.record_task_outcome("refine_a", rid_a, True, now=NOW + 9253)
+        store.learning_store.record_task_outcome("refine_b", rid_b, True, now=NOW + 9254)
         store.learning_store.refresh_trials(now=NOW + 9255)
         store.learning_store.refresh_skills(now=NOW + 9256)
         assert store.learning_store.get_skill(refine_note)["status"] == "validated"
         old_chat = llm.chat_text
 
         def fake_refine_chat(payload, *, fallback_max_tokens=0):
+            blob = json.dumps(payload, ensure_ascii=False)
+            assert "TOPSECRET" not in blob and "ANOTHER_SECRET" not in blob
+            assert "duration_ms=" in blob and "exit=0" in blob
             return json.dumps({"when_to_use": "新条件", "steps": ["轨迹步骤1", "轨迹步骤2"],
                                "required_tools": ["local_task_run"]}, ensure_ascii=False), {"usage": {"total_tokens": 55}}
 
@@ -696,6 +712,31 @@ def main() -> None:
         digest_text = learning_tool.learning_digest.handler({}, owner)
         assert "近 7 天矛盾复审" in digest_text and "技能轨迹再提炼" in digest_text
         print("  曝光/反馈/技能结果/复审/好奇/提炼/建议指标 OK")
+
+        print("== 19. web_research 来源不得凭曝光自动升级 active ==")
+        web_note = store.learning_store.add_note(
+            kind="observation", text="网页研究来源测试：曝光升级必须被禁止",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="candidate", writer_type="web_research", now=NOW + 9600,
+        )
+        assert store.learning_store.add_link(web_note, "group_log", seed_ids[0], quote="你刚才回答太长了")
+        assert store.learning_store.start_trial(web_note, now=NOW + 9600)
+        wbase = NOW + 9601
+        for i in range(5):
+            wts = wbase + (0, 3600, 86400, 86400 + 3600, 2 * 86400)[i]
+            store.learning_store.record_injection(
+                f"web-t-{i}", [web_note], scene_type="group",
+                session_id=f"web-s-{i}" if i < 2 else "", now=wts,
+            )
+            store.learning_store.confirm_turn_exposed(f"web-t-{i}", reply_id=f"web-r-{i}", now=wts)
+        wstats = store.learning_store.injection_stats(web_note, since=wbase)
+        assert wstats["exposures"] == 5 and wstats["contexts"] >= 3, wstats
+        wres = store.learning_store.refresh_trials(now=wbase + 2 * 86400 + 10)
+        assert store.learning_store.get_note(web_note)["status"] == "trial", (wres, wstats)
+        assert not store.learning_store.list_trials(note_id=web_note, state="succeeded")
+        assert "已启用" in learning_tool.learning_accept.handler({"note_id": web_note}, owner)
+        assert store.learning_store.get_note(web_note)["status"] == "active"
+        print("  曝光满足条件仍保持 trial，仅主人接受可 active OK")
     finally:
         llm.chat_text = old_chat_text
         learning_dream._state.clear()

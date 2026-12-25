@@ -38,6 +38,30 @@ def _config_path() -> Path:
     return p
 
 
+def _is_within(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _workspace_guard(ws: Path) -> str:
+    """Reject workspaces overlapping the assistant's secret/data trees."""
+    base = _base_dir()
+    data = Path(getattr(config, "DATA_DIR", base / "data")).resolve()
+    home = Path.home().resolve()
+    if _is_within(ws, base) or _is_within(base, ws):
+        return "workspace_sensitive_path"
+    if _is_within(ws, data) or _is_within(data, ws):
+        return "workspace_sensitive_path"
+    if ws == home or _is_within(home, ws):
+        return "workspace_sensitive_path"
+    if ws.parent == ws:
+        return "workspace_too_broad"
+    return ""
+
+
 def _safe_env() -> dict[str, str]:
     env = {k: os.environ[k] for k in _SAFE_ENV_KEYS if k in os.environ}
     env["PYTHONIOENCODING"] = "utf-8"
@@ -47,6 +71,8 @@ def _safe_env() -> dict[str, str]:
 def _load():
     if not bool(getattr(config, "LOCAL_TASKS_ENABLED", False)):
         return None, "disabled"
+    if not str(getattr(config, "HOST_API_TOKEN", "") or "").strip():
+        return None, "host_token_required"
     path = _config_path()
     if not path.is_file():
         return None, "config_missing"
@@ -68,6 +94,9 @@ def _load():
         return None, "workspace_missing"
     if not ws.is_dir():
         return None, "workspace_missing"
+    guard_err = _workspace_guard(ws)
+    if guard_err:
+        return None, guard_err
     tasks = raw.get("tasks")
     if not isinstance(tasks, dict) or not tasks:
         return None, "no_tasks"

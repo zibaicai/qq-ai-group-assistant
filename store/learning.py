@@ -832,7 +832,8 @@ def refresh_trials(now: float | None = None) -> dict[str, int]:
                 (ASSISTANT_ID, int(row["note_id"]), float(row["started_at"])),
             ).fetchone()
             objective = int(row2["c"] or 0)
-        success = (negative == 0 and (objective >= 1 or (
+        is_web_research = str(note.get("writer_type") or "") == "web_research"
+        success = ((not is_web_research) and negative == 0 and (objective >= 1 or (
             stats["exposures"] >= _ACTIVE_EXPOSURES and stats["contexts"] >= _ACTIVE_CONTEXTS)))
         if negative:
             with _LOCK, _CONN:

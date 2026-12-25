@@ -15,8 +15,8 @@ _TRIGGER = "skill_extract"
 _TRIGGER_REFINE = "skill_refine"
 _TRIGGER_SUGGEST = "skill_suggest"
 _SYSTEM_REFINE = """你是小蓝鱼的技能复盘整理器。根据一条已经通过两个不同 task_name 成功验证的
-procedure 技能，以及这些本地任务的真实执行轨迹（任务名、退出码、stdout/stderr 摘要），
-提出一版更具体、可复用的步骤与适用条件。只依据材料，不要新增未出现过的工具权限、
+procedure 技能，以及这些本地任务的执行元数据（任务名、outcome、退出码、状态、耗时），
+提出一版更具体、可复用的步骤与适用条件。任务输出可能含未脱敏内容，已被刻意排除。只依据材料，不要新增未出现过的工具权限、
 命令或秘密；只输出严格 JSON：{"when_to_use":"...","steps":["..."],"required_tools":["..."]}。
 steps 1–6 条，每条 4–100 字；不要输出 Markdown。"""
 _SYSTEM = """你是小蓝鱼的学习整理子程序，要把一条“procedure 软经验”整理成简短可执行技能草稿。
@@ -191,8 +191,7 @@ def refine_from_trajectories(note_id: int, *, now: float | None = None,
         )
         if local:
             line += (f" status={local.get('status')} exit={local.get('exit_code')}"
-                     f" stdout={str(local.get('stdout_excerpt') or '')[:240]}"
-                     f" stderr={str(local.get('stderr_excerpt') or '')[:120]}")
+                     f" duration_ms={local.get('duration_ms', 0)}")
         lines.append(line)
     started = time.time()
     try:

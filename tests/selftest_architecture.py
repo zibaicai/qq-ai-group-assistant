@@ -139,7 +139,10 @@ def main() -> None:
                 "docs/adr/0054-skill-trajectory-refine-and-curiosity-feedback.md",
                 "docs/adr/0055-conflict-review-and-unified-ranking.md",
                 "docs/adr/0056-skill-binding-suggestions-and-learning-metrics.md",
-                "docs/adr/0057-unified-message-assets.md"):
+                "docs/adr/0057-unified-message-assets.md",
+                "docs/adr/0058-local-task-safety-hardening.md",
+                "docs/adr/0059-controlled-curiosity-research-v1.md",
+                "docs/adr/0060-local-task-sandbox-tiers.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")
