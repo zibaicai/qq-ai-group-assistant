@@ -10,6 +10,7 @@ import re
 import sqlite3
 import time
 import uuid
+from difflib import SequenceMatcher
 from typing import Any
 
 import config
@@ -34,6 +35,7 @@ _ALLOWED_TARGETS = {
     "learned_rules": "learned_rules", "assistant_self_history": "assistant_self_history",
     "style_samples": "style_samples", "image_index": "image_index",
     "shared_memories": "shared_memories",
+    "learning_notes": "learning_notes",
 }
 
 
@@ -312,6 +314,33 @@ def find_duplicate(group_id: int, text: str, *, scope: str = "group",
     return None
 
 
+def find_similar_note(group_id: int, text: str, *, threshold: float = 0.78,
+                      scene_type: str = "group", scene_id: Any = None,
+                      user_id: int = 0, exclude_ids: set[int] | None = None) -> tuple[int, float] | None:
+    """Near-duplicate candidate (never auto-delete; caller must keep audit)."""
+    needle = _norm(text)
+    if not needle:
+        return None
+    sid = str(group_id if scene_id is None else scene_id)
+    excluded = {int(x) for x in (exclude_ids or set())}
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT id,text FROM learning_notes WHERE assistant_id=? AND source_scene_type=?"
+            " AND source_scene_id=? AND source_user_id=? AND status IN ('candidate','trial','active','dormant')"
+            " ORDER BY id DESC LIMIT 300",
+            (ASSISTANT_ID, str(scene_type), sid, int(user_id or 0)),
+        ).fetchall()
+    best: tuple[float, int] | None = None
+    for r in rows:
+        nid = int(r["id"])
+        if nid in excluded:
+            continue
+        score = SequenceMatcher(None, needle, _norm(r["text"])).ratio()
+        if score >= threshold and (best is None or score > best[0]):
+            best = (score, nid)
+    return (best[1], best[0]) if best else None
+
+
 def bump_seen(note_id: int, now: float | None = None) -> None:
     stamp = _now(now)
     with _LOCK, _CONN:
@@ -532,6 +561,31 @@ def has_available_link(note_id: int) -> bool:
             (ASSISTANT_ID, int(note_id)),
         ).fetchone()
     return row is not None
+
+
+def link_contradictions(note_id: int, other_ids: list[int], *, now: float | None = None) -> int:
+    """Record model-detected contradictions and pause old active/trial notes."""
+    stamp = _now(now)
+    count = 0
+    for oid in other_ids:
+        try:
+            oid = int(oid)
+        except (TypeError, ValueError):
+            continue
+        if oid == int(note_id) or not get_note(oid):
+            continue
+        if add_link(note_id, "learning_notes", oid, relation="contradicts", now=stamp) is None:
+            continue
+        old = get_note(oid)
+        if old and old.get("status") in ("trial", "active"):
+            with _LOCK, _CONN:
+                _CONN.execute(
+                    "UPDATE learning_notes SET status='dormant', dormant_until=?, updated=?"
+                    " WHERE id=? AND assistant_id=? AND status IN ('trial','active')",
+                    (stamp + 30 * 86400, stamp, oid, ASSISTANT_ID),
+                )
+            count += 1
+    return count
 
 
 # ---------- injections / exposure ----------
@@ -1031,6 +1085,67 @@ def refresh_skills(now: float | None = None) -> dict[str, int]:
                 )
             out["validated"] += 1
     return out
+
+
+def auto_draft_skills(now: float | None = None) -> int:
+    """Auto-create draft skill rows for trial/active procedure notes (no validation)."""
+    stamp = _now(now)
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT n.* FROM learning_notes n WHERE n.assistant_id=? AND n.kind='procedure'"
+            " AND n.status IN ('trial','active') AND NOT EXISTS (SELECT 1 FROM learning_skills s"
+            " WHERE s.assistant_id=n.assistant_id AND s.note_id=n.id)", (ASSISTANT_ID,),
+        ).fetchall()
+    created = 0
+    for r in rows:
+        note = dict(r)
+        try:
+            with _LOCK, _CONN:
+                _CONN.execute(
+                    "INSERT INTO learning_skills(assistant_id,note_id,when_to_use,steps_json,"
+                    "required_tools,status,version,created,updated,task_names)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (ASSISTANT_ID, int(note["id"]), str(note.get("situation") or "")[:300],
+                     json.dumps([str(note.get("text") or "")], ensure_ascii=False)[:4000],
+                     "", "draft", 1, stamp, stamp, "[]"),
+                )
+            created += 1
+        except Exception:  # noqa: BLE001
+            pass
+    return created
+
+
+def list_curiosities(*, limit: int = 20) -> list[dict[str, Any]]:
+    """Interest-kind notes are the curiosity queue; never auto-injected."""
+    return list_notes(kind="interest", limit=limit)
+
+
+def weekly_digest(now: float | None = None) -> dict[str, Any]:
+    stamp = _now(now)
+    since = stamp - 7 * 86400
+    with _LOCK:
+        new = _CONN.execute(
+            "SELECT COUNT(*) c FROM learning_notes WHERE assistant_id=? AND created>=?",
+            (ASSISTANT_ID, since),
+        ).fetchone()["c"]
+        statuses = _CONN.execute(
+            "SELECT status, COUNT(*) c FROM learning_notes WHERE assistant_id=? GROUP BY status",
+            (ASSISTANT_ID,),
+        ).fetchall()
+        fb = _CONN.execute(
+            "SELECT verdict, COUNT(*) c FROM learning_feedback WHERE assistant_id=? AND created>=?"
+            " GROUP BY verdict", (ASSISTANT_ID, since),
+        ).fetchall()
+        skills = _CONN.execute(
+            "SELECT status, COUNT(*) c FROM learning_skills WHERE assistant_id=? GROUP BY status",
+            (ASSISTANT_ID,),
+        ).fetchall()
+    return {
+        "since": since, "new_notes_7d": int(new),
+        "statuses": {str(r["status"]): int(r["c"]) for r in statuses},
+        "feedback_7d": {str(r["verdict"]): int(r["c"]) for r in fb},
+        "skills": {str(r["status"]): int(r["c"]) for r in skills},
+    }
 
 
 # ---------- retrieval / compatibility ----------

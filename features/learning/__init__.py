@@ -27,5 +27,7 @@ def register() -> None:
                  tool.learning_reflect_now, tool.learning_restore,
                  tool.learning_delete_local_history, tool.learning_skill_prepare,
                  tool.learning_skill_rollback, tool.learning_skills,
+                 tool.learning_curiosities, tool.learning_digest,
+                 tool.learning_merge_notes, tool.learning_resolve_conflict,
                  tool.learning_dream_now):
         feature_api.register_tool(spec, feature="learning")

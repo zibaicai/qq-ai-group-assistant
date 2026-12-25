@@ -359,6 +359,95 @@ def learning_skills(args: dict[str, Any], ctx: ToolContext) -> str:
 
 
 @tool(
+    name="learning_curiosities",
+    description="仅主人私聊可用：查看助手的兴趣/好奇队列（interest 类笔记，只供以后探索，不会自动注入或触发对外动作）。",
+    parameters={"type": "object", "properties": {}},
+    timeout=5, max_chars=1800, scope=("private",),
+)
+def learning_curiosities(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    rows = store.learning_store.list_curiosities(limit=20)
+    if not rows:
+        return "还没有好奇队列条目。"
+    return "【好奇队列（不会自动注入）】\n" + "\n".join(_line(r) for r in rows)
+
+
+@tool(
+    name="learning_digest",
+    description="仅主人私聊可用：查看最近 7 天的学习成长摘要（新建/状态、反馈、技能状态）。",
+    parameters={"type": "object", "properties": {}},
+    timeout=5, max_chars=1200, scope=("private",),
+)
+def learning_digest(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    d = store.learning_store.weekly_digest()
+    st = "，".join(f"{k}:{v}" for k, v in sorted(d["statuses"].items())) or "暂无"
+    fb = "，".join(f"{k}:{v}" for k, v in sorted(d["feedback_7d"].items())) or "暂无"
+    sk = "，".join(f"{k}:{v}" for k, v in sorted(d["skills"].items())) or "暂无"
+    return (f"【学习成长周摘要】\n近 7 天新建笔记：{d['new_notes_7d']}\n"
+            f"当前状态：{st}\n近 7 天反馈：{fb}\n技能状态：{sk}\n"
+            "默认不推送，主人可随时用工具或 host 只读接口查看。")
+
+
+@tool(
+    name="learning_merge_notes",
+    description=(
+        "仅主人私聊可用：把一条近似重复的候选笔记合并到另一条笔记（source 标为 rejected，"
+        "保留链接/审计；不改写目标文本）。用于处理 dreaming 的 duplicate_of 候选。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"note_id": {"type": "integer"}, "into_note_id": {"type": "integer"}},
+        "required": ["note_id", "into_note_id"],
+    },
+    timeout=5, max_chars=300, scope=("private",),
+)
+def learning_merge_notes(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    try:
+        nid = int(args.get("note_id"))
+        into = int(args.get("into_note_id"))
+    except (TypeError, ValueError):
+        return "笔记编号不对。"
+    if nid == into or not store.learning_store.get_note(nid) or not store.learning_store.get_note(into):
+        return "两条笔记不存在或是同一条。"
+    store.learning_store.add_link(into, "learning_notes", nid, relation="merged_from")
+    store.learning_store.set_status(nid, "rejected")
+    return f"已把笔记 #{nid} 合并到 #{into}：source 已标记 rejected，审计链接保留。"
+
+
+@tool(
+    name="learning_resolve_conflict",
+    description=(
+        "仅主人私聊可用：解决同主题矛盾——保留 keep_note_id（设为 active），"
+        "把 drop_note_id 标记 rejected；不会删除记录。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"keep_note_id": {"type": "integer"}, "drop_note_id": {"type": "integer"}},
+        "required": ["keep_note_id", "drop_note_id"],
+    },
+    timeout=5, max_chars=300, scope=("private",),
+)
+def learning_resolve_conflict(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    try:
+        keep = int(args.get("keep_note_id"))
+        drop = int(args.get("drop_note_id"))
+    except (TypeError, ValueError):
+        return "笔记编号不对。"
+    if keep == drop or not store.learning_store.get_note(keep) or not store.learning_store.get_note(drop):
+        return "两条笔记不存在或是同一条。"
+    store.learning_store.set_status(keep, "active")
+    store.learning_store.set_status(drop, "rejected")
+    return f"已保留笔记 #{keep}（active），否决 #{drop}。"
+
+
+@tool(
     name="learning_dream_now",
     description=(
         "仅主人私聊可用：立即对最近活跃的一个群（或用 group_id 指定）做一次学习整理，"

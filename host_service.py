@@ -307,6 +307,8 @@ class HostHandler(BaseHTTPRequestHandler):
                 self._send(200, {"ok": True, "items": items})
             elif path == BASE + "learning/summary":
                 self._send(200, {"ok": True, "summary": store.learning_store.summary()})
+            elif path == BASE + "learning/digest":
+                self._send(200, {"ok": True, "digest": store.learning_store.weekly_digest()})
             elif path == BASE + "learning/notes":
                 only_id_raw = (params.get("id") or [""])[0].strip()
                 if only_id_raw:

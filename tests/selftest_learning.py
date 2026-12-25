@@ -399,6 +399,56 @@ def main() -> None:
         assert store.learning_store.get_note(fail_note)["status"] == "retired"
         assert any(s["status"] == "validated" for s in store.learning_store.list_skills(limit=50))
         print("  任务成功反馈、两任务 validated、版本回滚、连续失败退役 OK")
+
+        print("== 13. 近似去重/矛盾暂停/自动技能草稿/好奇/周摘要 ==")
+        similar_base = store.learning_store.add_note(
+            kind="procedure", text="先用唯一关键词zq判断退出码，再看结果",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="active", now=NOW + 9000,
+        )
+        hit = store.learning_store.find_similar_note(
+            GID, "先用唯一关键词zq判断退出码再看结果", scene_type="group",
+            scene_id=str(GID), user_id=0, threshold=0.75,
+        )
+        assert hit and hit[0] == similar_base and hit[1] >= 0.75, hit
+        conflict_old = store.learning_store.add_note(
+            kind="observation", text="矛盾测试旧结论：本地任务结果不可信",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="active", now=NOW + 9001,
+        )
+        conflict_new = store.learning_store.add_note(
+            kind="observation", text="矛盾测试新结论：本地任务退出码可作为证据",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="candidate", now=NOW + 9002,
+        )
+        assert store.learning_store.link_contradictions(conflict_new, [conflict_old], now=NOW + 9003) == 1
+        assert store.learning_store.get_note(conflict_old)["status"] == "dormant"
+        assert learning_tool.learning_resolve_conflict.handler(
+            {"keep_note_id": conflict_new, "drop_note_id": conflict_old}, owner
+        )
+        assert store.learning_store.get_note(conflict_new)["status"] == "active"
+        assert store.learning_store.get_note(conflict_old)["status"] == "rejected"
+        draft_note = store.learning_store.add_note(
+            kind="procedure", text="自动草稿测试步骤：先检查再运行然后核对退出码",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="trial", now=NOW + 9004,
+        )
+        before_skills = len(store.learning_store.list_skills(limit=100))
+        assert store.learning_store.auto_draft_skills(now=NOW + 9005) >= 1
+        assert len(store.learning_store.list_skills(limit=100)) >= before_skills + 1
+        draft = store.learning_store.get_skill(draft_note)
+        assert draft and draft["status"] == "draft" and draft["task_names_list"] == []
+        curiosity = store.learning_store.add_note(
+            kind="interest", text="好奇队列测试：以后想研究怎么给本机测试做隔离",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="candidate", now=NOW + 9006,
+        )
+        assert any(x["id"] == curiosity for x in store.learning_store.list_curiosities(limit=50))
+        assert "好奇队列" in learning_tool.learning_curiosities.handler({}, owner)
+        digest = store.learning_store.weekly_digest(now=NOW + 9010)
+        assert "new_notes_7d" in digest and "skills" in digest and "feedback_7d" in digest
+        assert "学习成长周摘要" in learning_tool.learning_digest.handler({}, owner)
+        print("  近似候选/矛盾链接/主人裁决/自动草稿/好奇/周摘要 OK")
     finally:
         llm.chat_text = old_chat_text
         learning_dream._state.clear()

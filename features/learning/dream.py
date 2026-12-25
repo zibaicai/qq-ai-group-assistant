@@ -26,7 +26,7 @@ _SYSTEM = """你是小蓝鱼的“学习整理”子程序，不是群聊回复�
 只输出严格 JSON，不要 Markdown，不要解释：
 {"notes":[{"kind":"observation|hypothesis|procedure|interest","text":"...",
 "situation":"...","evidence":"...","confidence":0.0,"topic":"短主题键",
-"source_ids":["group_log:123"]}]}
+"source_ids":["group_log:123"],"contradicts":[已有笔记id]}]}
 
 要求：
 - 最多 {max_notes} 条；没有值得沉淀的新东西就返回 {"notes": []}。
@@ -34,6 +34,7 @@ _SYSTEM = """你是小蓝鱼的“学习整理”子程序，不是群聊回复�
 - situation ≤80 字；evidence 必须引用材料中的具体事件或原话关键片段（不要编造）。
 - confidence 用 0–1；一次偶然的经历只能是低置信度假设，已多次验证才可高一些。
 - source_ids 必须引用材料方括号中的真实 ID（如 [123] 写作 "group_log:123"）；无法确定就省略，不要编造。
+- 只有已有笔记与当前新结论明确矛盾时才填 contradicts（已有笔记 id 数组）；不要因为措辞不同就说矛盾。
 - 不要重复已有 notes；不要写“必须/永远/禁止”这类硬规则，不要改自我、身份、价值观或主人批准的规则。
 - kind: observation=观察到的事实；hypothesis=待验证；procedure=可复用的做法；interest=以后想学/想试。"""
 
@@ -110,6 +111,7 @@ def _parse_notes(raw: str) -> list[dict[str, Any]]:
             "evidence": evidence, "confidence": conf,
             "topic": _clean(item.get("topic"), 40),
             "source_ids": item.get("source_ids") if isinstance(item.get("source_ids"), list) else [],
+            "contradicts": item.get("contradicts") if isinstance(item.get("contradicts"), list) else [],
         })
     return out
 
@@ -217,6 +219,7 @@ def dream_scene(scene_type: str, scene_id: Any, *, now: float | None = None,
             print(f"[learning] 整理失败 scene={source}: {type(exc).__name__}", flush=True)
             return {"status": "error", "created": 0, "updated": 0}
         created = updated = trials_started = 0
+        duplicates = 0
         expires = stamp + float(config.LEARNING_NOTE_TTL_DAYS) * 86400
         batch_id = f"dream:{source}:{int(stamp)}"
         link_type = "group_log" if scene_type == "group" else "messages"
@@ -228,6 +231,9 @@ def dream_scene(scene_type: str, scene_id: Any, *, now: float | None = None,
                 store.learning_store.bump_seen(dup, now=stamp)
                 updated += 1
                 continue
+            similar = store.learning_store.find_similar_note(
+                group_int, note["text"], scene_type=scene_type, scene_id=scene_id_s,
+            )
             nid = store.learning_store.add_note(
                 kind=note["kind"], text=note["text"], situation=note["situation"],
                 evidence=note["evidence"], confidence=note["confidence"],
@@ -241,9 +247,16 @@ def dream_scene(scene_type: str, scene_id: Any, *, now: float | None = None,
             )
             _link_evidence(nid, note, msgs, stamp, target_type=link_type)
             created += 1
-            if note["kind"] in ("observation", "hypothesis", "procedure"):
+            if similar:
+                store.learning_store.add_link(
+                    nid, "learning_notes", similar[0], relation="duplicate_of", now=stamp,
+                )
+                duplicates += 1
+            elif note["kind"] in ("observation", "hypothesis", "procedure"):
                 if store.learning_store.start_trial(nid, now=stamp):
                     trials_started += 1
+            if note.get("contradicts"):
+                store.learning_store.link_contradictions(nid, note["contradicts"], now=stamp)
         usage = _data.get("usage") if isinstance(_data, dict) else {}
         tokens = int((usage or {}).get("total_tokens") or 0) if isinstance(usage, dict) else 0
         store.learning_store.add_run(
@@ -257,7 +270,8 @@ def dream_scene(scene_type: str, scene_id: Any, *, now: float | None = None,
         if notes:
             print(f"[learning] {source} 整理：新增 {created}，补充 {updated}，试用 {trials_started}",
                   flush=True)
-        return {"status": "ok", "created": created, "updated": updated}
+        return {"status": "ok", "created": created, "updated": updated,
+                "duplicates": duplicates, "trials_started": trials_started}
     finally:
         _worker_lock.release()
 

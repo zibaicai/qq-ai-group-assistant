@@ -83,6 +83,10 @@ def run_learning_tick(now: float | None = None) -> bool:
         except Exception as exc:  # noqa: BLE001
             print(f"[learning] 技能验证失败：{type(exc).__name__}", flush=True)
         try:
+            store.learning_store.auto_draft_skills(stamp)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[learning] 技能草稿失败：{type(exc).__name__}", flush=True)
+        try:
             store.learning_store.decay_notes(stamp)
             store.messages_store.cleanup_local(stamp)
         except Exception as exc:  # noqa: BLE001
