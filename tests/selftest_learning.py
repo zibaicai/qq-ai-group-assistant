@@ -294,6 +294,55 @@ def main() -> None:
         ret = store.learning_store.refresh_trials(now=NOW + 7000 + 31 * 86400)
         assert ret["closed"] >= 1 and store.learning_store.get_note(low)["status"] == "retired", ret
         print("  14→30 天延长、仍不足退役 OK")
+
+        print("== 11. 本机保留/删除与 active→dormant→retired ==")
+        retention_aid = "selftest-learning-retention"
+        try:
+            store.add_message(config.HOST_SCENE_ID, 1, "我", "user", "本机旧消息一",
+                              assistant_id=retention_aid, scene_type="local", session_id="sess-a")
+            store.add_message(config.HOST_SCENE_ID, 1, "我", "user", "本机旧消息二",
+                              assistant_id=retention_aid, scene_type="local", session_id="sess-b")
+            assert store.cleanup_local(now=time.time() + 100 * 86400,
+                                      assistant_id=retention_aid) >= 2
+            store.add_message(config.HOST_SCENE_ID, 1, "我", "user", "会话 A",
+                              assistant_id=retention_aid, scene_type="local", session_id="sess-a")
+            store.add_message(config.HOST_SCENE_ID, 1, "我", "user", "会话 B",
+                              assistant_id=retention_aid, scene_type="local", session_id="sess-b")
+            assert store.delete_local(session_id="sess-a", assistant_id=retention_aid) == 1
+            assert store.delete_local(session_id="sess-b", assistant_id=retention_aid) == 1
+        finally:
+            store.messages_store.delete_local(assistant_id=retention_aid, delete_all=True)
+        old_decay_aid = store.learning_store.ASSISTANT_ID
+        store.learning_store.ASSISTANT_ID = "selftest-learning-decay"
+        try:
+            dn = store.learning_store.add_note(
+                kind="observation", text="用于测试长期未使用的休眠笔记", group_id=GID,
+                source_scene_type="group", source_scene_id=str(GID),
+                status="active", now=NOW,
+            )
+            dec = store.learning_store.decay_notes(now=NOW + 46 * 86400)
+            assert dec["dormant"] >= 1 and store.learning_store.get_note(dn)["status"] == "dormant"
+            assert store.learning_store.restore_note(dn, now=NOW + 46 * 86400 + 1)
+            assert store.learning_store.get_note(dn)["status"] == "candidate"
+            dn2 = store.learning_store.add_note(
+                kind="observation", text="用于测试休眠后到期退役的笔记", group_id=GID,
+                source_scene_type="group", source_scene_id=str(GID),
+                status="active", now=NOW,
+            )
+            store.learning_store.decay_notes(now=NOW + 46 * 86400)
+            dec2 = store.learning_store.decay_notes(now=NOW + 46 * 86400 + 121 * 86400)
+            assert dec2["retired"] >= 1 and store.learning_store.get_note(dn2)["status"] == "retired"
+        finally:
+            with store._LOCK, store._CONN:
+                for nid in [r["id"] for r in store._CONN.execute(
+                        "SELECT id FROM learning_notes WHERE assistant_id='selftest-learning-decay'").fetchall()]:
+                    store._CONN.execute("DELETE FROM learning_links WHERE note_id=?", (nid,))
+                    store._CONN.execute("DELETE FROM learning_trials WHERE note_id=?", (nid,))
+                    store._CONN.execute("DELETE FROM learning_feedback WHERE note_id=?", (nid,))
+                    store._CONN.execute("DELETE FROM learning_injections WHERE note_id=?", (nid,))
+                store._CONN.execute("DELETE FROM learning_notes WHERE assistant_id='selftest-learning-decay'")
+            store.learning_store.ASSISTANT_ID = old_decay_aid
+        print("  本机清理/按会话删除、45 天休眠可恢复、120 天后退役 OK")
     finally:
         llm.chat_text = old_chat_text
         learning_dream._state.clear()

@@ -308,6 +308,24 @@ class HostHandler(BaseHTTPRequestHandler):
             elif path == BASE + "learning/summary":
                 self._send(200, {"ok": True, "summary": store.learning_store.summary()})
             elif path == BASE + "learning/notes":
+                only_id_raw = (params.get("id") or [""])[0].strip()
+                if only_id_raw:
+                    try:
+                        only_id = int(only_id_raw)
+                    except ValueError:
+                        self._send(400, {"ok": False, "error": "invalid_id"})
+                        return
+                    note = store.learning_store.get_note(only_id)
+                    if not note:
+                        self._send(404, {"ok": False, "error": "note_not_found"})
+                        return
+                    self._send(200, {
+                        "ok": True, "note": note,
+                        "links": store.learning_store.list_links(only_id),
+                        "trials": store.learning_store.list_trials(note_id=only_id, limit=30),
+                        "feedback": store.learning_store.list_feedback(note_id=only_id, limit=30),
+                    })
+                    return
                 status = (params.get("status") or [""])[0].strip() or None
                 limit = _int_value(params, "limit", 30, 1, 100)
                 rows = store.learning_store.list_notes(status=status, limit=limit)
@@ -321,6 +339,12 @@ class HostHandler(BaseHTTPRequestHandler):
                     "failed": r.get("failed"), "updated": r.get("updated"),
                 } for r in rows]
                 self._send(200, {"ok": True, "items": items})
+            elif path == BASE + "learning/trials":
+                limit = _int_value(params, "limit", 30, 1, 100)
+                self._send(200, {"ok": True, "items": store.learning_store.list_trials(limit=limit)})
+            elif path == BASE + "learning/runs":
+                limit = _int_value(params, "limit", 20, 1, 100)
+                self._send(200, {"ok": True, "items": store.learning_store.list_runs(limit=limit)})
             elif path == BASE + "stickers":
                 q = (params.get("q") or [""])[0].strip()
                 limit = _int_value(params, "limit", 8, 1, 20)
@@ -401,10 +425,11 @@ class HostHandler(BaseHTTPRequestHandler):
                 )
             except Exception:  # noqa: BLE001
                 pass
+            local_session_id = str(body.get("session_id") or "")[:120]
             reply = _run_agent(
                 config.HOST_SCENE_ID, _owner_id(), nick, text,
                 is_private=True, is_owner=True, platform="host", capabilities={},
-                scene_type="local", session_id=str(body.get("session_id") or "")[:120],
+                scene_type="local", session_id=local_session_id,
             )
             reply_id = uuid.uuid4().hex
             self._send(200, {
@@ -427,7 +452,8 @@ class HostHandler(BaseHTTPRequestHandler):
                 reply_text = str(getattr(reply, "text", "") or "")
                 if reply_text and bool(getattr(reply, "store_history", True)):
                     store.add_message(config.HOST_SCENE_ID, 0, "assistant", "assistant",
-                                      reply_text, scene_type="local")
+                                      reply_text, scene_type="local",
+                                      session_id=local_session_id)
             except Exception:  # noqa: BLE001
                 pass
         except Exception as exc:  # noqa: BLE001

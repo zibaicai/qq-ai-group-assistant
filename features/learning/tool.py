@@ -226,6 +226,56 @@ def learning_reflect_now(args: dict[str, Any], ctx: ToolContext) -> str:
 
 
 @tool(
+    name="learning_restore",
+    description="仅主人私聊可用：恢复一条被否决/退役/休眠的软学习笔记到 candidate，重新走 trial 验证；记录保留。",
+    parameters={
+        "type": "object",
+        "properties": {"note_id": {"type": "integer"}},
+        "required": ["note_id"],
+    },
+    timeout=5, max_chars=300, scope=("private",),
+)
+def learning_restore(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    try:
+        nid = int(args.get("note_id"))
+    except (TypeError, ValueError):
+        return "笔记编号不对。"
+    if not store.learning_store.restore_note(nid):
+        return "没有可恢复的笔记（需要是 rejected/retired/dormant）。"
+    return f"已把学习笔记 #{nid} 恢复为 candidate，之后可重新进入试用。"
+
+
+@tool(
+    name="learning_delete_local_history",
+    description=(
+        "仅主人私聊可用：删除本机终端对话原文。可按 session_id、日期 YYYY-MM-DD，"
+        "或 all=true 删除全部本机场景消息；不会删除群聊/私聊，不影响已存在的学习摘录。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "session_id": {"type": "string"},
+            "date": {"type": "string", "description": "YYYY-MM-DD"},
+            "all": {"type": "boolean"},
+        },
+    },
+    timeout=10, max_chars=300, scope=("private",),
+)
+def learning_delete_local_history(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    delete_all = bool(args.get("all"))
+    session_id = str(args.get("session_id") or "").strip()
+    date = str(args.get("date") or "").strip()
+    if not (delete_all or session_id or date):
+        return "请给出 session_id、date 或 all=true，不能无范围删除。"
+    n = store.messages_store.delete_local(session_id=session_id, date=date, delete_all=delete_all)
+    return f"已删除 {n} 条本机对话消息。"
+
+
+@tool(
     name="learning_dream_now",
     description=(
         "仅主人私聊可用：立即对最近活跃的一个群（或用 group_id 指定）做一次学习整理，"

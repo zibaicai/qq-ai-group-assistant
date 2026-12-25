@@ -290,7 +290,7 @@ def _run_agent_impl(group_id: int, user_id: int, nick: str, text: str,
     stored = text or (f"[图片×{len(images)}]" if images else "")
     source_scene_type = scene_type or ("c2c" if is_private else "group")
     store.add_message(group_id, user_id, nick, "user", stored, pinned=True,
-                      scene_type=source_scene_type)
+                      scene_type=source_scene_type, session_id=session_id)
 
     mode = persona.classify(text, has_image=bool(images))
     if is_owner is None:

@@ -12,6 +12,7 @@ import time
 import uuid
 from typing import Any
 
+import config
 from config import ASSISTANT_ID
 from store.db import _CONN, _LOCK
 
@@ -397,6 +398,57 @@ def expire_notes(now: float | None = None) -> int:
             (stamp, ASSISTANT_ID, stamp),
         )
     return int(cur.rowcount or 0)
+
+
+def decay_notes(now: float | None = None) -> dict[str, int]:
+    """Long-unused active notes go dormant; expired dormant notes retire."""
+    stamp = _now(now)
+    active_days = float(getattr(config, "LEARNING_ACTIVE_DORMANT_DAYS", 45))
+    retire_days = float(getattr(config, "LEARNING_DORMANT_RETIRE_DAYS", 120))
+    out = {"dormant": 0, "retired": 0}
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "UPDATE learning_notes SET status='dormant', dormant_until=?, updated=?"
+            " WHERE assistant_id=? AND status='active'"
+            " AND COALESCE(NULLIF(last_used,0), updated)<=?",
+            (stamp + retire_days * 86400, stamp, ASSISTANT_ID,
+             stamp - active_days * 86400),
+        )
+        out["dormant"] = int(cur.rowcount or 0)
+        cur = _CONN.execute(
+            "UPDATE learning_notes SET status='retired', updated=?"
+            " WHERE assistant_id=? AND status='dormant'"
+            " AND dormant_until IS NOT NULL AND dormant_until<=?",
+            (stamp, ASSISTANT_ID, stamp),
+        )
+        out["retired"] = int(cur.rowcount or 0)
+    return out
+
+
+def restore_note(note_id: int, *, now: float | None = None) -> bool:
+    """Owner restore: rejected/retired/dormant -> candidate (must re-enter trial)."""
+    stamp = _now(now)
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "UPDATE learning_notes SET status='candidate', dormant_until=NULL, updated=?"
+            " WHERE id=? AND assistant_id=? AND status IN ('rejected','retired','dormant')",
+            (stamp, int(note_id), ASSISTANT_ID),
+        )
+    return bool(cur.rowcount)
+
+
+def list_runs(*, trigger: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    where = ["assistant_id=?"]
+    params: list[Any] = [ASSISTANT_ID]
+    if trigger:
+        where.append("trigger=?")
+        params.append(str(trigger))
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT * FROM learning_runs WHERE " + " AND ".join(where)
+            + " ORDER BY id DESC LIMIT ?", params + [max(1, min(int(limit), 100))],
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 # ---------- evidence links ----------

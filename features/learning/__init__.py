@@ -24,5 +24,6 @@ def register() -> None:
     feature_api.register_hook("learning_message", _on_learning_message, feature="learning", priority=60)
     for spec in (tool.learning_notes, tool.learning_forget, tool.learning_accept,
                  tool.learning_feedback, tool.learning_summary, tool.learning_promote,
-                 tool.learning_reflect_now, tool.learning_dream_now):
+                 tool.learning_reflect_now, tool.learning_restore,
+                 tool.learning_delete_local_history, tool.learning_dream_now):
         feature_api.register_tool(spec, feature="learning")

@@ -79,6 +79,11 @@ def run_learning_tick(now: float | None = None) -> bool:
         except Exception as exc:  # noqa: BLE001
             print(f"[learning] trial 检查失败：{type(exc).__name__}", flush=True)
         try:
+            store.learning_store.decay_notes(stamp)
+            store.messages_store.cleanup_local(stamp)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[learning] 衰减/本机保留清理失败：{type(exc).__name__}", flush=True)
+        try:
             from . import reflection
             reflection.maybe_reflect(stamp)
         except Exception as exc:  # noqa: BLE001

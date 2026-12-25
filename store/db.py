@@ -655,6 +655,9 @@ _msg_cols = {r["name"] for r in _CONN.execute("PRAGMA table_info(messages)").fet
 if "scene_type" not in _msg_cols:
     with _LOCK, _CONN:
         _CONN.execute("ALTER TABLE messages ADD COLUMN scene_type TEXT NOT NULL DEFAULT ''")
+if "session_id" not in _msg_cols:
+    with _LOCK, _CONN:
+        _CONN.execute("ALTER TABLE messages ADD COLUMN session_id TEXT NOT NULL DEFAULT ''")
 
 # 旧库迁移：facts 表补 user_id 列（新库已含该列）
 _cols = [r["name"] for r in _CONN.execute("PRAGMA table_info(facts)").fetchall()]

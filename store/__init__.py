@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 from store.db import _CONN, _LOCK, DATA_DIR
-from store.messages import add_message, recent_messages, messages_after, search_messages, stats
+from store.messages import (add_message, recent_messages, messages_after, search_messages, stats,
+                            cleanup_local, delete_local)
+from store import messages as messages_store
 from store.memory import (add_fact, list_facts, facts_for, get_summary, set_summary,
                            facts_as_of, fact_timeline, forget, fact_stats,
                            core_add, core_list, core_remove, core_stats,
@@ -44,6 +46,7 @@ from store.members import (
 
 __all__ = [
     "add_message", "recent_messages", "messages_after", "search_messages", "stats",
+    "cleanup_local", "delete_local", "messages_store",
     "add_fact", "list_facts", "facts_for", "get_summary", "set_summary",
     "facts_as_of", "fact_timeline", "forget", "fact_stats",
     "core_add", "core_list", "core_remove", "core_stats",

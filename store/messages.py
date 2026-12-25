@@ -13,13 +13,13 @@ def _aid(assistant_id: str | None = None) -> str:
 
 def add_message(group_id: int, user_id: int, nick: str, role: str, content: str,
                 pinned: bool = False, assistant_id: str | None = None,
-                scene_type: str = "") -> int:
+                scene_type: str = "", session_id: str = "") -> int:
     with _LOCK, _CONN:
         cur = _CONN.execute(
-            "INSERT INTO messages(assistant_id,group_id,user_id,nick,role,content,chars,pinned,created,scene_type)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO messages(assistant_id,group_id,user_id,nick,role,content,chars,pinned,created,scene_type,session_id)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (_aid(assistant_id), group_id, user_id, nick, role, content, len(content),
-             int(pinned), time.time(), str(scene_type or "")[:20]),
+             int(pinned), time.time(), str(scene_type or "")[:20], str(session_id or "")[:120]),
         )
         return int(cur.lastrowid)
 
@@ -112,3 +112,41 @@ def stats(group_id: int, assistant_id: str | None = None) -> dict[str, int]:
             (aid, group_id),
         ).fetchone()["c"]
     return {"messages": m, "facts": f, "summaries": s}
+
+
+def cleanup_local(now: float | None = None,
+                  assistant_id: str | None = None) -> int:
+    """Delete local-scene messages older than LOCAL_MESSAGE_RETENTION_DAYS."""
+    stamp = time.time() if now is None else float(now)
+    cutoff = stamp - float(getattr(config, "LOCAL_MESSAGE_RETENTION_DAYS", 90)) * 86400
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "DELETE FROM messages WHERE assistant_id=? AND scene_type='local' AND created<?",
+            (_aid(assistant_id), cutoff),
+        )
+    return int(cur.rowcount or 0)
+
+
+def delete_local(*, session_id: str = "", date: str = "", delete_all: bool = False,
+                 assistant_id: str | None = None, now: float | None = None) -> int:
+    """Owner-only local history deletion: by session, date (YYYY-MM-DD), or all."""
+    if not (delete_all or session_id or date):
+        return 0
+    where = ["assistant_id=?", "scene_type='local'"]
+    params: list[Any] = [_aid(assistant_id)]
+    if not delete_all:
+        if session_id:
+            where.append("session_id=?")
+            params.append(str(session_id))
+        if date:
+            try:
+                start = time.mktime(time.strptime(str(date), "%Y-%m-%d"))
+            except ValueError:
+                return 0
+            where.extend(["created>=?", "created<?"])
+            params.extend([start, start + 86400])
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "DELETE FROM messages WHERE " + " AND ".join(where), params
+        )
+    return int(cur.rowcount or 0)
