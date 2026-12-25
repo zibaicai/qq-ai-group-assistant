@@ -65,9 +65,13 @@ def search_images(args: dict[str, Any], ctx: ToolContext) -> str:
         return "图片检索参数不对。"
     nick = str(args.get("nick") or "").strip()
     now = time.time()
+    # 指定消息号时默认不套 30 分钟窗口，否则旧消息（如 16:03 图集）过一会儿就查不到；
+    # 只有调用方显式传 minutes 才同时按时间过滤。
+    has_minutes = args.get("minutes") not in (None, "")
+    since = None if (message_id is not None and not has_minutes) else now - minutes * 60
     rows = store.image_index_store.search_meta(
         ctx.group_id, message_id=message_id, nick=nick,
-        since=now - minutes * 60, limit=limit,
+        since=since, limit=limit,
     )
     if not rows:
         return "这个群、这个范围内没有找到图片记录。"

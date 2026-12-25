@@ -169,6 +169,12 @@ def main() -> None:
     out9 = itools.search_images.handler({"message_id": mid9}, ctx9)
     assert "【图片索引回查】" in out9
     assert all(f"#{r['id']}" in out9 for r in found9)
+    with store._LOCK, store._CONN:
+        store._CONN.execute("UPDATE image_index SET created=created-3600 WHERE msg_id=?", (mid9,))
+    out_old = itools.search_images.handler({"message_id": mid9}, ctx9)
+    assert all(f"#{r['id']}" in out_old for r in found9), "按消息号查旧图不应套默认时间窗"
+    assert "没有找到" in itools.search_images.handler(
+        {"message_id": mid9, "minutes": 1}, ctx9)
     assert itools.search_images.handler({"message_id": mid9 - 9999}, ctx9) == "这个群、这个范围内没有找到图片记录。"
     print("  on_message 索引全部 9 张；按消息号/昵称/时间回查返回编号 OK")
 
