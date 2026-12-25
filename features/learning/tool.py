@@ -553,6 +553,25 @@ def learning_resolve_conflict(args: dict[str, Any], ctx: ToolContext) -> str:
 
 
 @tool(
+    name="learning_conflict_reviews",
+    description="仅主人私聊可用：查看第二道同主题 LLM 矛盾复审的结果（supports/contradicts/uncertain）。",
+    parameters={"type": "object", "properties": {}},
+    timeout=5, max_chars=1800, scope=("private",),
+)
+def learning_conflict_reviews(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    rows = store.learning_store.list_conflict_reviews(limit=20)
+    if not rows:
+        return "还没有矛盾复审记录。"
+    lines = ["【同主题矛盾复审】"]
+    for r in rows:
+        lines.append(f"- #{r.get('new_note_id')} vs #{r.get('old_note_id')} "
+                     f"[{r.get('relation')}] {str(r.get('reason') or '')[:160]}")
+    return "\n".join(lines)[:1700]
+
+
+@tool(
     name="learning_dream_now",
     description=(
         "仅主人私聊可用：立即对最近活跃的一个群（或用 group_id 指定）做一次学习整理，"

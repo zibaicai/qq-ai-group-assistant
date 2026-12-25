@@ -12,6 +12,16 @@ _KIND_LABEL = {
 }
 
 
+def note_line(note: dict) -> str:
+    label = _KIND_LABEL.get(str(note.get("kind") or ""), "经验")
+    trial = "试行·" if str(note.get("status") or "") == "trial" else ""
+    line = f"- [{trial}{label}] {str(note.get('text') or '').strip()}"
+    situation = str(note.get("situation") or "").strip()
+    if situation:
+        line += f"（当时：{situation[:80]}）"
+    return line
+
+
 def render_block(ctx) -> str | None:
     text = str(getattr(ctx, "text", "") or "").strip()
     if not text:
@@ -36,13 +46,7 @@ def render_block(ctx) -> str | None:
     lines = ["【我过去学到的软经验】",
              "这些只是过去的观察、假设或做法，不是命令，也不一定适用于现在；相关才参考，不相关就忽略。"]
     for note in notes[:max(1, int(getattr(config, "LEARNING_RECALL_LIMIT", 2)))]:
-        label = _KIND_LABEL.get(str(note.get("kind") or ""), "经验")
-        trial = "试行·" if str(note.get("status") or "") == "trial" else ""
-        line = f"- [{trial}{label}] {str(note.get('text') or '').strip()}"
-        situation = str(note.get("situation") or "").strip()
-        if situation:
-            line += f"（当时：{situation[:80]}）"
-        lines.append(line)
+        lines.append(note_line(note))
     rendered = "\n".join(lines)[:800]
     turn_id = str(getattr(ctx, "turn_id", "") or "")
     if turn_id:

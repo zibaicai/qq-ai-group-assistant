@@ -645,6 +645,18 @@ CREATE TABLE IF NOT EXISTS learning_curiosity_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_learning_curiosity_runs
     ON learning_curiosity_runs(assistant_id, created);
+CREATE TABLE IF NOT EXISTS learning_conflict_reviews (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id  TEXT NOT NULL DEFAULT '',
+    new_note_id   INTEGER NOT NULL,
+    old_note_id   INTEGER NOT NULL,
+    relation      TEXT NOT NULL DEFAULT 'uncertain',
+    reason        TEXT NOT NULL DEFAULT '',
+    created       REAL NOT NULL,
+    UNIQUE(new_note_id, old_note_id)
+);
+CREATE INDEX IF NOT EXISTS idx_learning_conflict_reviews
+    ON learning_conflict_reviews(assistant_id, created);
 """
 
 with _CONN:

@@ -597,6 +597,61 @@ def link_contradictions(note_id: int, other_ids: list[int], *, now: float | None
     return count
 
 
+def conflict_review_candidates(*, limit: int = 1) -> list[dict[str, Any]]:
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT n1.id AS new_note_id, n1.text AS new_text, n1.status AS new_status,"
+            " n2.id AS old_note_id, n2.text AS old_text, n2.status AS old_status,"
+            " n1.topic_key AS topic_key"
+            " FROM learning_notes n1 JOIN learning_notes n2"
+            " ON n1.assistant_id=n2.assistant_id"
+            " AND n1.source_scene_type=n2.source_scene_type"
+            " AND n1.source_scene_id=n2.source_scene_id AND n1.topic_key=n2.topic_key"
+            " AND n1.id>n2.id"
+            " WHERE n1.assistant_id=? AND n1.topic_key!=''"
+            " AND n1.status IN ('active','trial') AND n2.status IN ('active','trial')"
+            " AND n1.kind IN ('observation','hypothesis','procedure')"
+            " AND n2.kind IN ('observation','hypothesis','procedure')"
+            " AND NOT EXISTS (SELECT 1 FROM learning_conflict_reviews r"
+            "   WHERE r.assistant_id=n1.assistant_id AND r.new_note_id=n1.id AND r.old_note_id=n2.id)"
+            " AND NOT EXISTS (SELECT 1 FROM learning_links l"
+            "   WHERE l.assistant_id=n1.assistant_id AND l.relation='contradicts'"
+            "   AND ((l.note_id=n1.id AND l.target_type='learning_notes' AND CAST(l.target_id AS INTEGER)=n2.id)"
+            "     OR (l.note_id=n2.id AND l.target_type='learning_notes' AND CAST(l.target_id AS INTEGER)=n1.id)))"
+            " ORDER BY n1.id DESC, n2.id DESC LIMIT ?",
+            (ASSISTANT_ID, max(1, int(limit))),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def add_conflict_review(new_note_id: int, old_note_id: int, *, relation: str,
+                        reason: str = "", now: float | None = None) -> int | None:
+    if relation not in ("supports", "contradicts", "uncertain"):
+        return None
+    stamp = _now(now)
+    with _LOCK, _CONN:
+        _CONN.execute(
+            "INSERT OR IGNORE INTO learning_conflict_reviews(assistant_id,new_note_id,old_note_id,"
+            "relation,reason,created) VALUES (?,?,?,?,?,?)",
+            (ASSISTANT_ID, int(new_note_id), int(old_note_id), relation,
+             str(reason or "")[:500], stamp),
+        )
+        row = _CONN.execute(
+            "SELECT id FROM learning_conflict_reviews WHERE assistant_id=? AND new_note_id=?"
+            " AND old_note_id=?", (ASSISTANT_ID, int(new_note_id), int(old_note_id)),
+        ).fetchone()
+    return int(row["id"]) if row else None
+
+
+def list_conflict_reviews(*, limit: int = 20) -> list[dict[str, Any]]:
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT * FROM learning_conflict_reviews WHERE assistant_id=? ORDER BY id DESC LIMIT ?",
+            (ASSISTANT_ID, max(1, int(limit))),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
 # ---------- injections / exposure ----------
 
 def record_injection(turn_id: str, note_ids: list[int], *, scene_key: str = "",
@@ -1378,7 +1433,14 @@ def recall_notes(group_id: int | None = None, text: str = "", *, user_id: int = 
         scored.append((score, status_boost, float(row.get("confidence") or 0.0),
                        float(row.get("last_used") or 0.0), row))
     scored.sort(key=lambda x: (x[0], x[1], x[2], x[3]), reverse=True)
-    return [dict(x[4]) for x in scored[:max(1, min(int(limit), 5))]]
+    out = []
+    for x in scored[:max(1, min(int(limit), 5))]:
+        row = dict(x[4])
+        row["_match_count"] = int(x[0])
+        row["_term_count"] = len(terms)
+        row["_confidence"] = float(x[2])
+        out.append(row)
+    return out
 
 
 def summary(now: float | None = None) -> dict[str, Any]:

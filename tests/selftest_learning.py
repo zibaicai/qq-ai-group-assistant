@@ -36,6 +36,8 @@ def _clean() -> None:
                             (store.learning_store.ASSISTANT_ID,))
         store._CONN.execute("DELETE FROM learning_curiosity_runs WHERE assistant_id=?",
                             (store.learning_store.ASSISTANT_ID,))
+        store._CONN.execute("DELETE FROM learning_conflict_reviews WHERE assistant_id=?",
+                            (store.learning_store.ASSISTANT_ID,))
         store._CONN.execute("DELETE FROM group_log WHERE group_id=?", (GID,))
         store._CONN.execute("DELETE FROM learning_leases WHERE name LIKE 'selftest:%' ")
 
@@ -478,6 +480,46 @@ def main() -> None:
                                                          now=NOW + 9102) >= 1
         print("  memory_activation → learning_recall provider → 注入归因 OK")
 
+        print("== 14b. 有回忆线索时 memory 与 learning 按统一分数排序 ==")
+        import memory_recall as test_memory_recall
+        unified_rank_note = store.learning_store.add_note(
+            kind="observation", text="统一分数测试 unifiedtoken：学习笔记应可与记忆同榜排序",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="active", now=NOW + 9150,
+        )
+        assert store.learning_store.add_link(unified_rank_note, "group_log", seed_ids[0], quote="你刚才回答太长了")
+        saved = (memory_activation.has_recall_cue, memory_activation.extract_terms,
+                 memory_activation._search, test_memory_recall.chat_hits,
+                 test_memory_recall.search_knowledge, test_memory_recall.search_shared)
+        try:
+            memory_activation.has_recall_cue = lambda _text: True
+            memory_activation.extract_terms = lambda _text: ["unifiedtoken"]
+            memory_activation._search = lambda *a, **k: [{"id": 77, "text": "fake"}]
+            test_memory_recall.chat_hits = lambda _rows: [{
+                "source": "chat", "id": 77, "text": "记忆里的 unifiedtoken 原文",
+                "when": NOW + 9000, "group_id": GID, "speaker": "群友",
+            }]
+            test_memory_recall.search_knowledge = lambda *a, **k: []
+            test_memory_recall.search_shared = lambda *a, **k: []
+            ranked_out = memory_activation.recall_block(
+                GID, "unifiedtoken", turn_id="turn-unified-score",
+                injection_id="inj-unified-score", scene_type="group", now=NOW + 9151,
+            )
+            assert "unifiedtoken" in ranked_out
+            learning_pos = ranked_out.find("学习笔记应可与记忆同榜排序")
+            memory_pos = ranked_out.find("记忆里的 unifiedtoken 原文")
+            assert learning_pos > 0 and memory_pos > 0
+            assert learning_pos < memory_pos, ranked_out
+            inj = store._CONN.execute(
+                "SELECT note_id FROM learning_injections WHERE turn_id='turn-unified-score'"
+            ).fetchall()
+            assert [int(r["note_id"]) for r in inj] == [unified_rank_note]
+        finally:
+            (memory_activation.has_recall_cue, memory_activation.extract_terms,
+             memory_activation._search, test_memory_recall.chat_hits,
+             test_memory_recall.search_knowledge, test_memory_recall.search_shared) = saved
+        print("  单一归一化分数排序 + 仅选中学习笔记记录曝光 pending OK")
+
         print("== 15. 自动技能草稿的结构化提炼 ==")
         from features.learning import skill_extract as learning_skill_extract
         structured_note = store.learning_store.add_note(
@@ -580,6 +622,39 @@ def main() -> None:
         finally:
             llm.chat_text = old_chat
         print("  每周一提示/无工具动作/仅候选清单 OK")
+
+        print("== 17. 同主题第二道 LLM 矛盾审查 ==")
+        from features.learning import conflict_review as learning_conflict_review
+        cr_old = store.learning_store.add_note(
+            kind="observation", text="矛盾复审旧结论：本地任务结果不可作为任何证据",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="active", topic_key="unique-conflict-review", now=NOW + 9400,
+        )
+        cr_new = store.learning_store.add_note(
+            kind="observation", text="矛盾复审新结论：本地任务退出码可作为客观证据",
+            source_scene_type="group", source_scene_id=str(GID), group_id=GID,
+            status="active", topic_key="unique-conflict-review", now=NOW + 9401,
+        )
+        old_chat = llm.chat_text
+
+        def fake_conflict_chat(payload, *, fallback_max_tokens=0):
+            return json.dumps({"relation": "contradicts", "reason": "两条结论互斥"},
+                              ensure_ascii=False), {"usage": {"total_tokens": 44}}
+
+        llm.chat_text = fake_conflict_chat
+        try:
+            assert learning_conflict_review.maybe_review_conflicts(now=NOW + 9402) == 1
+            assert store.learning_store.get_note(cr_old)["status"] == "dormant"
+            assert store.learning_store.get_note(cr_new)["status"] == "active"
+            reviews = store.learning_store.list_conflict_reviews(limit=5)
+            assert reviews and reviews[0]["relation"] == "contradicts"
+            assert reviews[0]["new_note_id"] == cr_new and reviews[0]["old_note_id"] == cr_old
+            assert learning_conflict_review.maybe_review_conflicts(now=NOW + 9403) == 0
+            assert "矛盾复审" in learning_tool.learning_conflict_reviews.handler({}, owner)
+            assert store.learning_store.count_runs_by_trigger("conflict_review", 0) >= 1
+        finally:
+            llm.chat_text = old_chat
+        print("  同主题 active/trial 二次判定；仅明确矛盾才 dormant；记录/预算 OK")
     finally:
         llm.chat_text = old_chat_text
         learning_dream._state.clear()
