@@ -724,6 +724,23 @@ CREATE TABLE IF NOT EXISTS learning_research_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_learning_research_runs
     ON learning_research_runs(assistant_id, ticket_id, id);
+CREATE TABLE IF NOT EXISTS host_op_runs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id  TEXT NOT NULL DEFAULT '',
+    tool          TEXT NOT NULL DEFAULT '',
+    action        TEXT NOT NULL DEFAULT '',
+    cwd_or_path   TEXT NOT NULL DEFAULT '',
+    detail        TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL DEFAULT 'ok',
+    exit_code     INTEGER,
+    timed_out     INTEGER NOT NULL DEFAULT 0,
+    duration_ms   INTEGER NOT NULL DEFAULT 0,
+    stdout_excerpt TEXT NOT NULL DEFAULT '',
+    stderr_excerpt TEXT NOT NULL DEFAULT '',
+    created       REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_host_op_runs
+    ON host_op_runs(assistant_id, created);
 """
 
 with _CONN:

@@ -64,5 +64,6 @@
 | [0058](0058-local-task-safety-hardening.md) | 本机任务安全前置修补（workspace 拒绝、token 前提、任务输出不进后台） | Accepted |
 | [0059](0059-controlled-curiosity-research-v1.md) | 受控好奇研究 v1（逐张票据、仅只读已有 web 工具、结果只 candidate） | Accepted |
 | [0060](0060-local-task-sandbox-tiers.md) | 本机任务沙箱分级（Windows Job Object 已实施；其余 Tier 1/2 待做） | Accepted（部分） |
+| [0061](0061-dedicated-autonomous-host-mode.md) | 专用主机自主模式 v1（owner-only 通用 exec/文件/审计，默认关闭） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

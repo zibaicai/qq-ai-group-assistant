@@ -32,6 +32,7 @@ DEFAULTS: dict[str, Any] = {
     "rule_learning": True,
     "learning": bool(config.LEARNING_ENABLED),
     "local_tasks": bool(getattr(config, "LOCAL_TASKS_ENABLED", False)),
+    "host_ops": bool(getattr(config, "HOST_AUTONOMY_ENABLED", False)),
     "groups": {},          # {"100000": {"lexicon": false, "stickers": false}}
     "tools": {},           # {"member_info": false}
 }

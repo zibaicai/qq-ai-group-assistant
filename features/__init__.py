@@ -49,6 +49,11 @@ def load() -> None:
         mods.append(("local_tasks", local_tasks))
     except Exception as exc:  # noqa: BLE001
         print(f"[features] local_tasks 导入失败：{type(exc).__name__}: {exc}", flush=True)
+    try:
+        from . import host_ops
+        mods.append(("host_ops", host_ops))
+    except Exception as exc:  # noqa: BLE001
+        print(f"[features] host_ops 导入失败：{type(exc).__name__}: {exc}", flush=True)
     for name, mod in mods:
         fn = getattr(mod, "register", None)
         if not fn:
