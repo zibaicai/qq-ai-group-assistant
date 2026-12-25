@@ -34,6 +34,8 @@ def _clean() -> None:
         store._CONN.execute("DELETE FROM learning_runs WHERE group_id=?", (GID,))
         store._CONN.execute("DELETE FROM learning_runs WHERE assistant_id=?",
                             (store.learning_store.ASSISTANT_ID,))
+        store._CONN.execute("DELETE FROM learning_curiosity_runs WHERE assistant_id=?",
+                            (store.learning_store.ASSISTANT_ID,))
         store._CONN.execute("DELETE FROM group_log WHERE group_id=?", (GID,))
         store._CONN.execute("DELETE FROM learning_leases WHERE name LIKE 'selftest:%' ")
 
@@ -43,7 +45,7 @@ def main() -> None:
         "LEARNING_ENABLED", "LEARNING_DREAM_INTERVAL_SEC", "LEARNING_WINDOW_HOURS",
         "LEARNING_MAX_NOTES", "LEARNING_NOTE_ACTIVE_CONFIDENCE", "LEARNING_NOTE_TTL_DAYS",
         "LEARNING_RECALL_LIMIT", "LEARNING_MIN_MESSAGES", "LEARNING_MAX_GROUPS_PER_RUN",
-        "LEARNING_REFLECTION_INTERVAL_SEC",
+        "LEARNING_REFLECTION_INTERVAL_SEC", "LEARNING_CURIOSITY_INTERVAL_SEC",
     )}
     old_chat_text = llm.chat_text
     old_state = copy.deepcopy(learning_dream._state)
@@ -60,6 +62,7 @@ def main() -> None:
         config.LEARNING_MIN_MESSAGES = 5
         config.LEARNING_MAX_GROUPS_PER_RUN = 1
         config.LEARNING_REFLECTION_INTERVAL_SEC = 604800
+        config.LEARNING_CURIOSITY_INTERVAL_SEC = 604800
 
         print("== 1. 证据链接、可见性、按需召回、过期 ==")
         seed_ids = []
@@ -509,6 +512,31 @@ def main() -> None:
         finally:
             llm.chat_text = old_chat
         print("  自动 draft → 结构化 steps/when/tools，仍不绑定任务、不 validated OK")
+
+        print("== 16. 好奇队列受控探索调度：低频内部提示、不触发动作 ==")
+        from features.learning import curiosity as learning_curiosity
+        old_chat = llm.chat_text
+        calls = []
+
+        def fake_curiosity_chat(payload, *, fallback_max_tokens=0):
+            calls.append(payload)
+            return json.dumps({"prompt": "下次遇到相关话题时，可以留意大家具体卡在哪一步。"}, ensure_ascii=False), {"usage": {"total_tokens": 33}}
+
+        llm.chat_text = fake_curiosity_chat
+        try:
+            assert store.learning_store.list_curiosity_runs(limit=5) == []
+            assert learning_curiosity.maybe_curiosity(now=NOW + 9300) == 1
+            runs = store.learning_store.list_curiosity_runs(limit=5)
+            assert runs and runs[0]["note_id"] == curiosity
+            assert "下次" in runs[0]["prompt"]
+            assert store.learning_store.get_note(curiosity)["status"] == "candidate"
+            assert learning_curiosity.maybe_curiosity(now=NOW + 9301) == 0
+            assert len(calls) == 1
+            assert "好奇探索提示" in learning_tool.learning_curiosity_prompts.handler({}, owner)
+            assert store.learning_store.count_runs_by_trigger("curiosity_prompt", 0) >= 1
+        finally:
+            llm.chat_text = old_chat
+        print("  每周一提示/无工具动作/仅候选清单 OK")
     finally:
         llm.chat_text = old_chat_text
         learning_dream._state.clear()

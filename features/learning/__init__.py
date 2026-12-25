@@ -41,6 +41,7 @@ def register() -> None:
                  tool.learning_skill_rollback, tool.learning_skills,
                  tool.learning_skill_extract,
                  tool.learning_curiosities, tool.learning_digest,
+                 tool.learning_curiosity_prompts,
                  tool.learning_merge_notes, tool.learning_resolve_conflict,
                  tool.learning_dream_now):
         feature_api.register_tool(spec, feature="learning")

@@ -635,6 +635,16 @@ CREATE TABLE IF NOT EXISTS learning_skill_versions (
     task_names    TEXT NOT NULL DEFAULT '[]',
     created       REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS learning_curiosity_runs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id  TEXT NOT NULL DEFAULT '',
+    note_id       INTEGER NOT NULL,
+    prompt        TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL DEFAULT 'ready',
+    created       REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_learning_curiosity_runs
+    ON learning_curiosity_runs(assistant_id, created);
 """
 
 with _CONN:

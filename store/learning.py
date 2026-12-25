@@ -1159,6 +1159,43 @@ def list_curiosities(*, limit: int = 20) -> list[dict[str, Any]]:
     return list_notes(kind="interest", limit=limit)
 
 
+def next_curiosity_note(*, now: float | None = None) -> dict[str, Any] | None:
+    stamp = _now(now)
+    interval = float(getattr(config, "LEARNING_CURIOSITY_INTERVAL_SEC", 604800))
+    with _LOCK:
+        row = _CONN.execute(
+            "SELECT n.* FROM learning_notes n WHERE n.assistant_id=? AND n.kind='interest'"
+            " AND n.status='candidate' AND NOT EXISTS (SELECT 1 FROM learning_curiosity_runs c"
+            "  WHERE c.assistant_id=n.assistant_id AND c.note_id=n.id AND c.created>?)"
+            " ORDER BY COALESCE((SELECT MAX(c.created) FROM learning_curiosity_runs c"
+            "  WHERE c.assistant_id=n.assistant_id AND c.note_id=n.id),0) ASC, n.updated DESC LIMIT 1",
+            (ASSISTANT_ID, stamp - interval),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def record_curiosity_run(note_id: int, prompt: str, *, now: float | None = None) -> int:
+    stamp = _now(now)
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "INSERT INTO learning_curiosity_runs(assistant_id,note_id,prompt,status,created)"
+            " VALUES (?,?,?,?,?)",
+            (ASSISTANT_ID, int(note_id), str(prompt)[:500], "ready", stamp),
+        )
+    return int(cur.lastrowid)
+
+
+def list_curiosity_runs(*, limit: int = 10) -> list[dict[str, Any]]:
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT c.*, n.text AS note_text FROM learning_curiosity_runs c"
+            " LEFT JOIN learning_notes n ON n.id=c.note_id AND n.assistant_id=c.assistant_id"
+            " WHERE c.assistant_id=? ORDER BY c.id DESC LIMIT ?",
+            (ASSISTANT_ID, max(1, int(limit))),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
 def weekly_digest(now: float | None = None) -> dict[str, Any]:
     stamp = _now(now)
     since = stamp - 7 * 86400

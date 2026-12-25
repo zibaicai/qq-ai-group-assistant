@@ -404,6 +404,25 @@ def learning_curiosities(args: dict[str, Any], ctx: ToolContext) -> str:
 
 
 @tool(
+    name="learning_curiosity_prompts",
+    description="仅主人私聊可用：查看最近的低频内部好奇探索提示（只供留意/询问，不自动执行工具或对外动作）。",
+    parameters={"type": "object", "properties": {}},
+    timeout=5, max_chars=1500, scope=("private",),
+)
+def learning_curiosity_prompts(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    rows = store.learning_store.list_curiosity_runs(limit=5)
+    if not rows:
+        return "还没有好奇探索提示。"
+    lines = ["【最近的好奇探索提示（无对外动作）】"]
+    for r in rows:
+        lines.append(f"- #{r.get('id')} [{time.strftime('%m-%d', time.localtime(float(r.get('created') or 0)))}] "
+                     f"{str(r.get('prompt') or '')[:240]}")
+    return "\n".join(lines)[:1400]
+
+
+@tool(
     name="learning_digest",
     description="仅主人私聊可用：查看最近 7 天的学习成长摘要（新建/状态、反馈、技能状态）。",
     parameters={"type": "object", "properties": {}},
