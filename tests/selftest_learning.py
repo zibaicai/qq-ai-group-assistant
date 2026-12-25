@@ -32,6 +32,8 @@ def _clean() -> None:
                 store._CONN.execute(f"DELETE FROM {t} WHERE {col}=?", (nid,))
         store._CONN.execute("DELETE FROM learning_notes WHERE group_id=?", (GID,))
         store._CONN.execute("DELETE FROM learning_runs WHERE group_id=?", (GID,))
+        store._CONN.execute("DELETE FROM learning_runs WHERE assistant_id=?",
+                            (store.learning_store.ASSISTANT_ID,))
         store._CONN.execute("DELETE FROM group_log WHERE group_id=?", (GID,))
         store._CONN.execute("DELETE FROM learning_leases WHERE name LIKE 'selftest:%' ")
 
@@ -472,6 +474,41 @@ def main() -> None:
         assert store.learning_store.confirm_turn_exposed("turn-unified", reply_id="reply-unified",
                                                          now=NOW + 9102) >= 1
         print("  memory_activation → learning_recall provider → 注入归因 OK")
+
+        print("== 15. 自动技能草稿的结构化提炼 ==")
+        from features.learning import skill_extract as learning_skill_extract
+        structured_note = store.learning_store.add_note(
+            kind="procedure", text="结构化提炼测试：先检查工作区，再运行测试，最后核对退出码",
+            situation="本机验证", source_scene_type="group", source_scene_id=str(GID),
+            group_id=GID, status="trial", now=NOW + 9200,
+        )
+        assert store.learning_store.add_link(structured_note, "group_log", seed_ids[0], quote="你刚才回答太长了")
+        assert store.learning_store.auto_draft_skills(now=NOW + 9201) >= 1
+        assert store.learning_store.get_skill(structured_note)["status"] == "draft"
+        old_chat = llm.chat_text
+        calls = []
+
+        def fake_skill_chat(payload, *, fallback_max_tokens=0):
+            calls.append(payload)
+            return json.dumps({"when_to_use": "需要验证本机工作区时",
+                               "steps": ["检查工作区", "运行测试", "核对退出码"],
+                               "required_tools": ["local_task_run"]}, ensure_ascii=False), {"usage": {"total_tokens": 77}}
+
+        llm.chat_text = fake_skill_chat
+        try:
+            ext = learning_skill_extract.extract_skill_draft(structured_note, now=NOW + 9202)
+            assert ext["status"] == "ok" and len(ext["steps"]) == 3, ext
+            sk = store.learning_store.get_skill(structured_note)
+            assert sk["status"] == "draft" and sk["task_names_list"] == []
+            assert sk["extracted_ok"] == 1
+            assert json.loads(sk["steps_json"]) == ["检查工作区", "运行测试", "核对退出码"]
+            assert "local_task_run" in sk["required_tools"]
+            assert learning_skill_extract.extract_skill_draft(structured_note, now=NOW + 9203)["status"] == "skipped"
+            assert len(calls) == 1
+            assert store.learning_store.count_runs_by_trigger("skill_extract", 0) >= 1
+        finally:
+            llm.chat_text = old_chat
+        print("  自动 draft → 结构化 steps/when/tools，仍不绑定任务、不 validated OK")
     finally:
         llm.chat_text = old_chat_text
         learning_dream._state.clear()

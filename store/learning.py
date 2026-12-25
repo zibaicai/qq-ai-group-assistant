@@ -142,6 +142,15 @@ def count_runs_since(since: float) -> int:
     return int(row["c"] or 0)
 
 
+def count_runs_by_trigger(trigger: str, since: float) -> int:
+    with _LOCK:
+        row = _CONN.execute(
+            "SELECT COUNT(*) c FROM learning_runs WHERE assistant_id=? AND trigger=? AND created>=?",
+            (ASSISTANT_ID, str(trigger), float(since)),
+        ).fetchone()
+    return int(row["c"] or 0)
+
+
 def last_run_by_trigger(trigger: str) -> dict[str, Any] | None:
     with _LOCK:
         row = _CONN.execute(
@@ -1113,6 +1122,36 @@ def auto_draft_skills(now: float | None = None) -> int:
         except Exception:  # noqa: BLE001
             pass
     return created
+
+
+def skill_drafts_needing_extraction(*, limit: int = 1, now: float | None = None) -> list[dict[str, Any]]:
+    stamp = _now(now)
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT * FROM learning_skills WHERE assistant_id=? AND status='draft'"
+            " AND COALESCE(extracted_ok,0)=0"
+            " AND (extracted_at IS NULL OR extracted_at<=?)"
+            " ORDER BY id ASC LIMIT ?",
+            (ASSISTANT_ID, stamp - 86400, max(1, int(limit))),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def update_skill_extraction(note_id: int, *, when_to_use: str, steps: list[str],
+                             required_tools: str = "", ok: bool = True,
+                             now: float | None = None) -> bool:
+    stamp = _now(now)
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "UPDATE learning_skills SET when_to_use=?,steps_json=?,required_tools=?,"
+            " extracted_at=?,extracted_ok=?,updated=? WHERE assistant_id=? AND note_id=?"
+            " AND status='draft'",
+            (str(when_to_use or "")[:300],
+             json.dumps([str(s).strip() for s in steps if str(s).strip()], ensure_ascii=False)[:4000],
+             str(required_tools or "")[:300], stamp, 1 if ok else 0, stamp,
+             ASSISTANT_ID, int(note_id)),
+        )
+    return bool(cur.rowcount)
 
 
 def list_curiosities(*, limit: int = 20) -> list[dict[str, Any]]:

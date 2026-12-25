@@ -1,0 +1,156 @@
+"""自动/主人触发的技能草稿结构化提炼（不绑任务、不验证、只更新 draft）。"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from typing import Any
+
+import config
+import llm
+import store
+
+_TRIGGER = "skill_extract"
+_SYSTEM = """你是小蓝鱼的学习整理子程序，要把一条“procedure 软经验”整理成简短可执行技能草稿。
+只依据材料，不要编造具体工具权限、命令、秘密或经历；不要改自我/价值观/规则。
+只输出严格 JSON，不要 Markdown：
+{"when_to_use":"适用条件一句话","steps":["步骤1","步骤2"],
+"required_tools":["可选：所需工具类型"]}
+限制：steps 1–6 条，每条 4–100 字；when_to_use ≤120 字；required_tools 可空数组。
+如果材料只是模糊想法、无法形成可执行步骤，返回 {"when_to_use":"","steps":[],"required_tools":[]}。"""
+
+
+def _clean(v: Any, limit: int) -> str:
+    return re.sub(r"\s+", " ", str(v or "")).strip()[:limit]
+
+
+def _parse(raw: str) -> dict[str, Any]:
+    s = str(raw or "").strip()
+    if s.startswith("```"):
+        s = re.sub(r"^```[a-zA-Z]*\s*", "", s)
+        s = re.sub(r"\s*```$", "", s)
+    start, end = s.find("{"), s.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("no_json_object")
+    data = json.loads(s[start:end + 1])
+    if not isinstance(data, dict):
+        raise ValueError("not_object")
+    return data
+
+
+def _validated(data: dict[str, Any]) -> tuple[str, list[str], list[str], bool]:
+    when = _clean(data.get("when_to_use"), 120)
+    raw_steps = data.get("steps")
+    steps = []
+    if isinstance(raw_steps, list):
+        for x in raw_steps[:6]:
+            t = _clean(x, 100)
+            if 3 <= len(t) and t not in steps:
+                steps.append(t)
+    raw_tools = data.get("required_tools")
+    tools = []
+    if isinstance(raw_tools, list):
+        for x in raw_tools[:8]:
+            t = _clean(x, 60)
+            if t and t not in tools:
+                tools.append(t)
+    elif isinstance(raw_tools, str):
+        t = _clean(raw_tools, 200)
+        if t:
+            tools = [t]
+    ok = bool(when) and bool(steps)
+    return when, steps, tools, ok
+
+
+def extract_skill_draft(note_id: int, *, now: float | None = None,
+                        force: bool = False) -> dict[str, Any]:
+    stamp = time.time() if now is None else float(now)
+    skill = store.learning_store.get_skill(int(note_id))
+    if not skill or skill.get("status") != "draft":
+        return {"status": "skipped", "reason": "not_a_draft"}
+    if bool(skill.get("extracted_ok")) and not force:
+        return {"status": "skipped", "reason": "already_extracted"}
+    note = store.learning_store.get_note(int(note_id))
+    if not note:
+        return {"status": "skipped", "reason": "note_missing"}
+    lines = [
+        "procedure 笔记：" + str(note.get("text") or ""),
+        "情境：" + str(note.get("situation") or ""),
+        "证据：" + str(note.get("evidence") or ""),
+    ]
+    links = store.learning_store.list_links(int(note_id))
+    if links:
+        lines.append("证据片段：")
+        lines += ["- " + str(x.get("quote") or "")[:120] for x in links[:4] if x.get("quote")]
+    feedback = store.learning_store.list_feedback(note_id=int(note_id), limit=5)
+    if feedback:
+        lines.append("反馈：" + "；".join(
+            f"{x.get('actor_type')}:{x.get('verdict')}" for x in feedback[:5]))
+    payload = {
+        "model": config.DEEPSEEK_MODEL,
+        "messages": [{"role": "system", "content": _SYSTEM},
+                     {"role": "user", "content": "\n".join(lines)}],
+        "temperature": 0.2, "max_tokens": 600,
+    }
+    started = time.time()
+    try:
+        raw, data = llm.chat_text(payload, fallback_max_tokens=1200)
+        parsed = _validated(_parse(raw))
+    except Exception as exc:  # noqa: BLE001
+        try:
+            store.learning_store.update_skill_extraction(
+                int(note_id), when_to_use=str(skill.get("when_to_use") or ""),
+                steps=json.loads(skill.get("steps_json") or "[]"),
+                required_tools=str(skill.get("required_tools") or ""), ok=False, now=stamp,
+            )
+            store.learning_store.add_run(
+                0, trigger=_TRIGGER, window_start=stamp, window_end=stamp,
+                status="error", error=type(exc).__name__, now=stamp,
+                sources=f"learning_skill_draft:{int(note_id)}", model_calls=1,
+                duration_ms=int((time.time() - started) * 1000), notes_touched=1,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        print(f"[learning] 技能草稿提炼失败 #{note_id}: {type(exc).__name__}", flush=True)
+        return {"status": "error"}
+    when, steps, tools, ok = parsed
+    if not ok:
+        # valid response but no actionable steps: mark attempt to avoid repeated calls for a day
+        try:
+            store.learning_store.update_skill_extraction(
+                int(note_id), when_to_use=str(skill.get("when_to_use") or ""),
+                steps=json.loads(skill.get("steps_json") or "[]"),
+                required_tools=str(skill.get("required_tools") or ""), ok=False, now=stamp,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        return {"status": "empty"}
+    if not store.learning_store.update_skill_extraction(
+        int(note_id), when_to_use=when, steps=steps,
+        required_tools="，".join(tools), ok=True, now=stamp,
+    ):
+        return {"status": "skipped", "reason": "draft_changed"}
+    usage = data.get("usage") if isinstance(data, dict) else {}
+    tokens = int((usage or {}).get("total_tokens") or 0) if isinstance(usage, dict) else 0
+    store.learning_store.add_run(
+        0, trigger=_TRIGGER, window_start=stamp, window_end=stamp, status="ok",
+        summary=f"steps={len(steps)} tools={len(tools)}", now=stamp,
+        sources=f"learning_skill_draft:{int(note_id)}", model_calls=1, tokens_used=tokens,
+        duration_ms=int((time.time() - started) * 1000), notes_touched=1,
+    )
+    return {"status": "ok", "note_id": int(note_id), "steps": steps, "when_to_use": when,
+            "required_tools": tools}
+
+
+def maybe_extract(now: float | None = None) -> int:
+    if not config.LEARNING_ENABLED:
+        return 0
+    stamp = time.time() if now is None else float(now)
+    cap = int(getattr(config, "LEARNING_SKILL_EXTRACT_MAX_PER_DAY", 4))
+    if store.learning_store.count_runs_by_trigger(_TRIGGER, stamp - 86400) >= max(0, cap):
+        return 0
+    drafts = store.learning_store.skill_drafts_needing_extraction(limit=1, now=stamp)
+    if not drafts:
+        return 0
+    result = extract_skill_draft(int(drafts[0]["note_id"]), now=stamp)
+    return 1 if result.get("status") in ("ok", "empty", "error") else 0

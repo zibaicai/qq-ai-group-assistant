@@ -7,7 +7,7 @@ from typing import Any
 import store
 from tooling.spec import ToolContext, tool
 
-from . import dream, reflection
+from . import dream, reflection, skill_extract
 
 _KIND_LABEL = {
     "observation": "观察", "hypothesis": "假设",
@@ -356,6 +356,36 @@ def learning_skills(args: dict[str, Any], ctx: ToolContext) -> str:
             f"{str(r.get('when_to_use') or '')[:120]}"
         )
     return "\n".join(lines)[:2400]
+
+
+@tool(
+    name="learning_skill_extract",
+    description=(
+        "仅主人私聊可用：立即用 LLM 把一条技能草稿（draft）重新提炼为结构化步骤/"
+        "适用条件/所需工具。只更新 draft，不绑定任务、不改变 validated 状态。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"note_id": {"type": "integer"}},
+        "required": ["note_id"],
+    },
+    timeout=90, max_chars=500, scope=("private",),
+)
+def learning_skill_extract(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    try:
+        nid = int(args.get("note_id"))
+    except (TypeError, ValueError):
+        return "笔记编号不对。"
+    res = skill_extract.extract_skill_draft(nid, force=True)
+    if res.get("status") == "ok":
+        return f"已提炼技能草稿 #{nid}：{len(res.get('steps') or [])} 步；when={res.get('when_to_use', '')}"
+    if res.get("status") == "empty":
+        return "材料不足以形成结构化步骤，草稿保持原状。"
+    if res.get("status") == "error":
+        return "提炼这次没有成功，草稿保持原样。"
+    return "没有可提炼的 draft 技能（或状态已变化）。"
 
 
 @tool(

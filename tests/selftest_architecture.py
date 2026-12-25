@@ -133,7 +133,8 @@ def main() -> None:
                 "docs/design/本机任务执行能力-v1.md",
                 "docs/adr/0049-skill-task-validation.md",
                 "docs/adr/0050-learning-maintenance-and-curiosity.md",
-                "docs/adr/0051-unified-learning-recall.md"):
+                "docs/adr/0051-unified-learning-recall.md",
+                "docs/adr/0052-skill-draft-extraction.md"):
         assert (root / rel).exists(), rel
     print("  ok")
     print("== 6. 功能开关能隐藏块和工具 ==")
