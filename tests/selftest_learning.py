@@ -592,6 +592,35 @@ def main() -> None:
             llm.chat_text = old_chat
         print("  成功轨迹 → 新步骤/版本+1，保持 validated、不自动改任务绑定 OK")
 
+        print("== 15c. 技能任务绑定建议：只写建议、不改 task_names ==")
+        old_chat = llm.chat_text
+
+        def fake_suggest_chat(payload, *, fallback_max_tokens=0):
+            return json.dumps({"suggested_tasks": ["workspace_tests", "invented_task"],
+                               "reason": "适合用工作区测试验证"}, ensure_ascii=False), {"usage": {"total_tokens": 21}}
+
+        llm.chat_text = fake_suggest_chat
+        try:
+            sug = learning_skill_extract.suggest_task_bindings(
+                structured_note, now=NOW + 9270, force=True,
+                available_tasks=[{"task_name": "workspace_tests", "description": "运行工作区测试"},
+                                 {"task_name": "workspace_list_files", "description": "列文件"}],
+            )
+            assert sug["status"] == "ok" and sug["suggested_tasks"] == ["workspace_tests"], sug
+            ssk = store.learning_store.get_skill(structured_note)
+            assert ssk["status"] == "draft" and ssk["task_names_list"] == []
+            assert json.loads(ssk["suggested_tasks"]) == ["workspace_tests"]
+            assert "适合" in ssk["suggestion_reason"]
+            assert ssk["suggested_at"] is not None
+            assert "建议任务=workspace_tests" in learning_tool.learning_skills.handler({}, owner)
+            assert learning_skill_extract.suggest_task_bindings(
+                structured_note, now=NOW + 9271
+            )["status"] == "skipped"
+            assert store.learning_store.count_runs_by_trigger("skill_suggest", 0) >= 1
+        finally:
+            llm.chat_text = old_chat
+        print("  仅允许 catalog 名称、未知任务过滤、不改绑定/状态 OK")
+
         print("== 16. 好奇队列受控探索调度：低频内部提示、不触发动作 ==")
         from features.learning import curiosity as learning_curiosity
         old_chat = llm.chat_text
@@ -655,6 +684,18 @@ def main() -> None:
         finally:
             llm.chat_text = old_chat
         print("  同主题 active/trial 二次判定；仅明确矛盾才 dormant；记录/预算 OK")
+
+        print("== 18. 扩展周摘要指标 ==")
+        metrics = store.learning_store.weekly_digest(now=NOW + 9500)
+        assert metrics["conflict_reviews_7d"].get("contradicts", 0) >= 1
+        assert metrics["skills_refined_7d"] >= 1
+        assert metrics["task_suggestions_7d"] >= 1
+        assert metrics["curiosity_prompts_7d"] >= 1
+        assert metrics["skill_runs_7d"].get("success", 0) >= 2
+        assert "injections_7d" in metrics and "trials_state" in metrics
+        digest_text = learning_tool.learning_digest.handler({}, owner)
+        assert "近 7 天矛盾复审" in digest_text and "技能轨迹再提炼" in digest_text
+        print("  曝光/反馈/技能结果/复审/好奇/提炼/建议指标 OK")
     finally:
         llm.chat_text = old_chat_text
         learning_dream._state.clear()

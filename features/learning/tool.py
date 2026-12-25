@@ -1,6 +1,7 @@
 """学习层主人工具：查看/遗忘软笔记，手动触发整理。"""
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
@@ -350,10 +351,15 @@ def learning_skills(args: dict[str, Any], ctx: ToolContext) -> str:
         return "还没有结构化技能。"
     lines = ["【结构化技能】"]
     for r in rows:
+        try:
+            sugg = json.loads(r.get("suggested_tasks") or "[]")
+        except Exception:  # noqa: BLE001
+            sugg = []
+        hint = f" 建议任务={','.join(sugg)}" if sugg else ""
         lines.append(
             f"- 笔记#{r.get('note_id')} [{r.get('status')} v{r.get('version')}] "
             f"任务={','.join(r.get('task_names_list') or []) or '未绑定'}："
-            f"{str(r.get('when_to_use') or '')[:120]}"
+            f"{str(r.get('when_to_use') or '')[:120]}{hint}"
         )
     return "\n".join(lines)[:2400]
 
@@ -412,6 +418,35 @@ def learning_skill_refine(args: dict[str, Any], ctx: ToolContext) -> str:
     if res.get("status") == "ok":
         return f"已按成功任务轨迹重提炼技能 #{nid}：{len(res.get('steps') or [])} 步，版本 +1。"
     return "没有足够成功任务轨迹或当前技能状态不可提炼。"
+
+
+@tool(
+    name="learning_skill_suggest",
+    description=(
+        "仅主人私聊可用：让 LLM 从已授权本机任务模板中，为一条 draft 技能建议最多 3 个"
+        "可能的验证任务。只写建议字段，不修改 task_names/status，不执行任务。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"note_id": {"type": "integer"}},
+        "required": ["note_id"],
+    },
+    timeout=90, max_chars=500, scope=("private",),
+)
+def learning_skill_suggest(args: dict[str, Any], ctx: ToolContext) -> str:
+    if not _owner(ctx):
+        return "这件事只有主人能决定。"
+    try:
+        nid = int(args.get("note_id"))
+    except (TypeError, ValueError):
+        return "笔记编号不对。"
+    res = skill_extract.suggest_task_bindings(nid, force=True)
+    if res.get("status") == "ok":
+        names = res.get("suggested_tasks") or []
+        return f"技能 #{nid} 的建议任务：{', '.join(names) or '无'}；仅建议，未绑定。"
+    if res.get("status") == "skipped" and res.get("reason") == "no_tasks":
+        return "当前没有已启用任务模板可建议。"
+    return "当前技能不是 draft 或建议失败，未改任何绑定。"
 
 
 @tool(
@@ -491,8 +526,14 @@ def learning_digest(args: dict[str, Any], ctx: ToolContext) -> str:
     st = "，".join(f"{k}:{v}" for k, v in sorted(d["statuses"].items())) or "暂无"
     fb = "，".join(f"{k}:{v}" for k, v in sorted(d["feedback_7d"].items())) or "暂无"
     sk = "，".join(f"{k}:{v}" for k, v in sorted(d["skills"].items())) or "暂无"
+    inj = "，".join(f"{k}:{v}" for k, v in sorted(d.get("injections_7d", {}).items())) or "暂无"
+    skr = "，".join(f"{k}:{v}" for k, v in sorted(d.get("skill_runs_7d", {}).items())) or "暂无"
+    rev = "，".join(f"{k}:{v}" for k, v in sorted(d.get("conflict_reviews_7d", {}).items())) or "暂无"
     return (f"【学习成长周摘要】\n近 7 天新建笔记：{d['new_notes_7d']}\n"
             f"当前状态：{st}\n近 7 天反馈：{fb}\n技能状态：{sk}\n"
+            f"近 7 天曝光：{inj}\n近 7 天技能结果：{skr}\n近 7 天矛盾复审：{rev}\n"
+            f"好奇提示：{d.get('curiosity_prompts_7d', 0)}；"
+            f"技能轨迹再提炼：{d.get('skills_refined_7d', 0)}；任务建议：{d.get('task_suggestions_7d', 0)}\n"
             "默认不推送，主人可随时用工具或 host 只读接口查看。")
 
 

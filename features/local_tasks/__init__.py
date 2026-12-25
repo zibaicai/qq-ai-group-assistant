@@ -21,5 +21,16 @@ def _render_block(ctx):
 
 def register() -> None:
     feature_api.register_tool(tool.local_task_run, feature="local_tasks")
+    feature_api.register_provider("local_task_catalog", _task_catalog_provider,
+                                  feature="local_tasks", priority=20)
     feature_api.register_block("local_tasks", order=34, budget=0, required=False,
                                render=_render_block, feature="local_tasks", scenes=("c2c",))
+
+
+def _task_catalog_provider(_ctx, **_kw):
+    info = runner.describe_tasks()
+    if not info.get("enabled"):
+        return []
+    desc = info.get("descriptions") or {}
+    return [{"task_name": name, "description": str(desc.get(name) or "")[:200]}
+            for name in (info.get("tasks") or [])]

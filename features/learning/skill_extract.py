@@ -7,11 +7,13 @@ import time
 from typing import Any
 
 import config
+import feature_api
 import llm
 import store
 
 _TRIGGER = "skill_extract"
 _TRIGGER_REFINE = "skill_refine"
+_TRIGGER_SUGGEST = "skill_suggest"
 _SYSTEM_REFINE = """你是小蓝鱼的技能复盘整理器。根据一条已经通过两个不同 task_name 成功验证的
 procedure 技能，以及这些本地任务的真实执行轨迹（任务名、退出码、stdout/stderr 摘要），
 提出一版更具体、可复用的步骤与适用条件。只依据材料，不要新增未出现过的工具权限、
@@ -246,3 +248,104 @@ def maybe_refine_validated(now: float | None = None) -> int:
         return 0
     result = refine_from_trajectories(int(skills[0]["note_id"]), now=stamp)
     return 1 if result.get("status") in ("ok", "error") else 0
+
+
+_SYSTEM_SUGGEST = """你是小蓝鱼的任务绑定建议器。给定一个 procedure 技能草稿，以及主人
+已经在本机预授权任务模板 catalog，只能从 catalog 的 task_name 中选择最多 3 个可能用于
+验证该技能的模板。不能发明任务名，不能运行任务，不能修改 task_names/权限。
+只输出严格 JSON：{"suggested_tasks":["task_name"],"reason":"不超过100字"}。
+如果没有合适模板，输出 {"suggested_tasks":[],"reason":"..."}。"""
+
+
+def _available_task_catalog(available_tasks: list[dict[str, Any]] | None = None) -> list[dict[str, str]]:
+    if available_tasks is not None:
+        raw = available_tasks
+    else:
+        try:
+            raw = feature_api.collect("local_task_catalog", None)
+        except Exception:  # noqa: BLE001
+            raw = []
+    out = []
+    for x in raw or []:
+        if isinstance(x, dict):
+            name = str(x.get("task_name") or x.get("name") or "").strip()
+            desc = str(x.get("description") or "").strip()
+        else:
+            name, desc = str(x or "").strip(), ""
+        if name and name not in {y["task_name"] for y in out}:
+            out.append({"task_name": name[:120], "description": desc[:200]})
+    return out
+
+
+def suggest_task_bindings(note_id: int, *, now: float | None = None, force: bool = False,
+                           available_tasks: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    stamp = time.time() if now is None else float(now)
+    skill = store.learning_store.get_skill(int(note_id))
+    if not skill or skill.get("status") != "draft":
+        return {"status": "skipped", "reason": "not_a_draft"}
+    if skill.get("suggested_at") is not None and not force:
+        return {"status": "skipped", "reason": "already_suggested"}
+    catalog = _available_task_catalog(available_tasks)
+    if not catalog:
+        store.learning_store.record_skill_suggestions(
+            int(note_id), [], "no_enabled_task_catalog", now=stamp)
+        return {"status": "skipped", "reason": "no_tasks"}
+    lines = [
+        "技能草稿：",
+        "text=" + str((store.learning_store.get_note(int(note_id)) or {}).get("text") or ""),
+        "when_to_use=" + str(skill.get("when_to_use") or ""),
+        "steps=" + str(skill.get("steps_json") or "[]"),
+        "已授权任务模板：",
+    ]
+    lines += [f"- {x['task_name']}：{x['description']}" for x in catalog]
+    started = time.time()
+    try:
+        raw, data = llm.chat_text({
+            "model": config.DEEPSEEK_MODEL,
+            "messages": [{"role": "system", "content": _SYSTEM_SUGGEST},
+                         {"role": "user", "content": "\n".join(lines)}],
+            "temperature": 0.0, "max_tokens": 260,
+        }, fallback_max_tokens=600)
+        parsed = _parse(raw)
+        allowed = {x["task_name"] for x in catalog}
+        raw_names = parsed.get("suggested_tasks") if isinstance(parsed, dict) else []
+        names = []
+        if isinstance(raw_names, list):
+            for n in raw_names[:3]:
+                s = str(n or "").strip()
+                if s in allowed and s not in names:
+                    names.append(s)
+        reason = _clean(parsed.get("reason") if isinstance(parsed, dict) else "", 200)
+    except Exception as exc:  # noqa: BLE001
+        store.learning_store.record_skill_suggestions(
+            int(note_id), [], "suggest_error:" + type(exc).__name__, now=stamp)
+        store.learning_store.add_run(
+            0, trigger=_TRIGGER_SUGGEST, window_start=stamp, window_end=stamp, status="error",
+            error=type(exc).__name__, now=stamp, sources=f"learning_skill:{int(note_id)}",
+            model_calls=1, duration_ms=int((time.time() - started) * 1000), notes_touched=1,
+        )
+        return {"status": "error"}
+    store.learning_store.record_skill_suggestions(int(note_id), names, reason, now=stamp)
+    usage = data.get("usage") if isinstance(data, dict) else {}
+    tokens = int((usage or {}).get("total_tokens") or 0) if isinstance(usage, dict) else 0
+    store.learning_store.add_run(
+        0, trigger=_TRIGGER_SUGGEST, window_start=stamp, window_end=stamp, status="ok",
+        summary=f"suggested={','.join(names) or '-'}"[:500], now=stamp,
+        sources=f"learning_skill:{int(note_id)}", model_calls=1, tokens_used=tokens,
+        duration_ms=int((time.time() - started) * 1000), notes_touched=1,
+    )
+    return {"status": "ok", "suggested_tasks": names, "reason": reason}
+
+
+def maybe_suggest_task_bindings(now: float | None = None) -> int:
+    if not config.LEARNING_ENABLED:
+        return 0
+    stamp = time.time() if now is None else float(now)
+    cap = int(getattr(config, "LEARNING_SKILL_SUGGEST_MAX_PER_DAY", 4))
+    if store.learning_store.count_runs_by_trigger(_TRIGGER_SUGGEST, stamp - 86400) >= max(0, cap):
+        return 0
+    drafts = store.learning_store.skill_drafts_needing_task_suggestion(limit=1)
+    if not drafts:
+        return 0
+    res = suggest_task_bindings(int(drafts[0]["note_id"]), now=stamp)
+    return 1 if res.get("status") in ("ok", "error") else 0

@@ -244,4 +244,11 @@ def describe_tasks() -> dict[str, Any]:
     cfg, err = _load()
     if cfg is None:
         return {"enabled": False, "reason": err, "tasks": []}
-    return {"enabled": True, "tasks": sorted(str(k) for k in cfg["tasks"].keys())}
+    descriptions = {}
+    for k, v in cfg["tasks"].items():
+        if isinstance(v, dict):
+            d = str(v.get("description") or "").strip()[:200]
+            if d:
+                descriptions[str(k)] = d
+    return {"enabled": True, "tasks": sorted(str(k) for k in cfg["tasks"].keys()),
+            "descriptions": descriptions}

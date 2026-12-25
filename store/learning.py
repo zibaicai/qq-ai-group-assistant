@@ -1192,6 +1192,34 @@ def skill_drafts_needing_extraction(*, limit: int = 1, now: float | None = None)
     return [dict(r) for r in rows]
 
 
+def skill_drafts_needing_task_suggestion(*, limit: int = 1) -> list[dict[str, Any]]:
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT * FROM learning_skills WHERE assistant_id=? AND status='draft'"
+            " AND COALESCE(extracted_ok,0)=1 AND suggested_at IS NULL"
+            " ORDER BY id ASC LIMIT ?", (ASSISTANT_ID, max(1, int(limit))),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def record_skill_suggestions(note_id: int, task_names: list[str], reason: str = "",
+                              now: float | None = None) -> bool:
+    stamp = _now(now)
+    names = []
+    for x in task_names or []:
+        s = str(x or "").strip()[:120]
+        if s and s not in names:
+            names.append(s)
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "UPDATE learning_skills SET suggested_tasks=?, suggestion_reason=?, suggested_at=?,"
+            " updated=? WHERE assistant_id=? AND note_id=? AND status='draft'",
+            (json.dumps(names[:3], ensure_ascii=False), str(reason or "")[:300], stamp, stamp,
+             ASSISTANT_ID, int(note_id)),
+        )
+    return bool(cur.rowcount)
+
+
 def update_skill_extraction(note_id: int, *, when_to_use: str, steps: list[str],
                              required_tools: str = "", ok: bool = True,
                              now: float | None = None) -> bool:
@@ -1372,11 +1400,46 @@ def weekly_digest(now: float | None = None) -> dict[str, Any]:
             "SELECT status, COUNT(*) c FROM learning_skills WHERE assistant_id=? GROUP BY status",
             (ASSISTANT_ID,),
         ).fetchall()
+        injections = _CONN.execute(
+            "SELECT status, COUNT(*) c FROM learning_injections WHERE assistant_id=? AND created>=?"
+            " GROUP BY status", (ASSISTANT_ID, since),
+        ).fetchall()
+        trials = _CONN.execute(
+            "SELECT state, COUNT(*) c FROM learning_trials WHERE assistant_id=? GROUP BY state",
+            (ASSISTANT_ID,),
+        ).fetchall()
+        skill_runs = _CONN.execute(
+            "SELECT outcome, COUNT(*) c FROM learning_skill_runs WHERE assistant_id=? AND created>=?"
+            " GROUP BY outcome", (ASSISTANT_ID, since),
+        ).fetchall()
+        conflict_reviews = _CONN.execute(
+            "SELECT relation, COUNT(*) c FROM learning_conflict_reviews WHERE assistant_id=? AND created>=?"
+            " GROUP BY relation", (ASSISTANT_ID, since),
+        ).fetchall()
+        curiosity_prompts = _CONN.execute(
+            "SELECT COUNT(*) c FROM learning_curiosity_runs WHERE assistant_id=? AND created>=?",
+            (ASSISTANT_ID, since),
+        ).fetchone()["c"]
+        skills_refined = _CONN.execute(
+            "SELECT COUNT(*) c FROM learning_skills WHERE assistant_id=? AND trajectory_refined_at>=?",
+            (ASSISTANT_ID, since),
+        ).fetchone()["c"]
+        task_suggestions = _CONN.execute(
+            "SELECT COUNT(*) c FROM learning_skills WHERE assistant_id=? AND suggested_at>=?",
+            (ASSISTANT_ID, since),
+        ).fetchone()["c"]
     return {
         "since": since, "new_notes_7d": int(new),
         "statuses": {str(r["status"]): int(r["c"]) for r in statuses},
         "feedback_7d": {str(r["verdict"]): int(r["c"]) for r in fb},
         "skills": {str(r["status"]): int(r["c"]) for r in skills},
+        "injections_7d": {str(r["status"]): int(r["c"]) for r in injections},
+        "trials_state": {str(r["state"]): int(r["c"]) for r in trials},
+        "skill_runs_7d": {str(r["outcome"]): int(r["c"]) for r in skill_runs},
+        "conflict_reviews_7d": {str(r["relation"]): int(r["c"]) for r in conflict_reviews},
+        "curiosity_prompts_7d": int(curiosity_prompts or 0),
+        "skills_refined_7d": int(skills_refined or 0),
+        "task_suggestions_7d": int(task_suggestions or 0),
     }
 
 

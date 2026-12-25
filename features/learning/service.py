@@ -91,6 +91,10 @@ def run_learning_tick(now: float | None = None) -> bool:
         except Exception as exc:  # noqa: BLE001
             print(f"[learning] 技能草稿提炼失败：{type(exc).__name__}", flush=True)
         try:
+            skill_extract.maybe_suggest_task_bindings(stamp)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[learning] 技能任务建议失败：{type(exc).__name__}", flush=True)
+        try:
             skill_extract.maybe_refine_validated(stamp)
         except Exception as exc:  # noqa: BLE001
             print(f"[learning] 技能轨迹提炼失败：{type(exc).__name__}", flush=True)
