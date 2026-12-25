@@ -43,6 +43,9 @@ class Event:
     text: str = ""
     at_me: bool = False
     images: list[str] = field(default_factory=list)
+    # 通用非文本资源段（image/video/file/record/forward/face...）；images 保留兼容。
+    attachments: list[dict[str, Any]] = field(default_factory=list)
+    message_id: str = ""
     reply_to: str | None = None
     reply_to_bot: bool = False   # 本轮引用了助手自己的一条消息（平台能确认时）
     raw: dict[str, Any] = field(default_factory=dict)
@@ -59,7 +62,7 @@ class Event:
         return self.nick or self.external_id
 
     def is_empty(self) -> bool:
-        return not self.text and not self.images
+        return not self.text and not self.images and not self.attachments
 
 
 class Transport(Protocol):

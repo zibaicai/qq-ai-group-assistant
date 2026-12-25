@@ -12,6 +12,7 @@ A2 = "selftest-media-b"
 
 def clean() -> None:
     with store._LOCK, store._CONN:
+        store._CONN.execute("DELETE FROM message_assets WHERE group_id=?", (GID,))
         store._CONN.execute("DELETE FROM image_index WHERE group_id=?", (GID,))
         store._CONN.execute("DELETE FROM sticker_sends WHERE group_id=?", (GID,))
 

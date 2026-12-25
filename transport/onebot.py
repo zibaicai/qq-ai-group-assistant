@@ -8,6 +8,28 @@ import onebot
 from transport.base import Capabilities, Event
 
 
+def _http_url(value: Any) -> str:
+    return value if isinstance(value, str) and value.startswith(("http://", "https://")) else ""
+
+
+def _attachment(kind: str, data: dict[str, Any], ordinal: int) -> dict[str, Any]:
+    url = _http_url(data.get("url")) or _http_url(data.get("file"))
+    raw = {}
+    for key in ("file", "name", "file_name", "size", "file_size", "id", "url"):
+        if data.get(key) not in (None, ""):
+            raw[key] = data.get(key)
+    name = str(data.get("name") or data.get("file_name") or "")[:200]
+    try:
+        size = int(data.get("size") or data.get("file_size") or 0) or None
+    except (TypeError, ValueError):
+        size = None
+    return {
+        "asset_type": str(kind), "ordinal": ordinal, "source_url": url,
+        "name": name, "size": size, "status": "available" if url else "metadata_only",
+        "raw": raw,
+    }
+
+
 class OneBotTransport:
     name = "onebot"
     capabilities = Capabilities(
@@ -38,6 +60,7 @@ class OneBotTransport:
         segs = raw.get("message")
         text_parts: list[str] = []
         images: list[str] = []
+        attachments: list[dict[str, Any]] = []
         at_me = False
         reply_id = ""
 
@@ -57,6 +80,8 @@ class OneBotTransport:
                         images.append(url)
                 elif kind == "reply":
                     reply_id = str(data.get("id") or "")
+                if kind not in ("text", "at", "reply"):
+                    attachments.append(_attachment(str(kind or "file"), data, len(attachments) + 1))
         else:
             raw_message = str(raw.get("raw_message") or "")
             text_parts.append(raw_message)
@@ -96,6 +121,8 @@ class OneBotTransport:
             reply_to=reply_id or None,
             reply_to_bot=reply_to_bot,
             raw=raw,
+            attachments=attachments,
+            message_id=str(raw.get("message_id") or ""),
         )
 
     # ---------- 出站 ----------

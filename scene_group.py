@@ -63,6 +63,30 @@ def _log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
+_ASSET_LABELS = {"image": "图片", "video": "视频", "file": "文件", "record": "语音",
+                 "face": "表情", "forward": "转发"}
+
+
+def _attachments_for_event(ev: Any, images: list[str]) -> list[dict[str, Any]]:
+    atts = [dict(x) for x in (getattr(ev, "attachments", None) or []) if isinstance(x, dict)]
+    if atts:
+        return atts
+    return [{"asset_type": "image", "ordinal": i + 1, "source_url": str(url),
+             "url": str(url), "status": "available"} for i, url in enumerate(images or [])]
+
+
+def _resource_placeholder(attachments: list[dict[str, Any]]) -> str:
+    counts: dict[str, int] = {}
+    for a in attachments:
+        t = str(a.get("asset_type") or a.get("type") or "file")
+        counts[t] = counts.get(t, 0) + 1
+    if not counts:
+        return ""
+    if set(counts) == {"image"}:
+        return f"[图片×{counts['image']}]"
+    return "[" + " ".join(f"{_ASSET_LABELS.get(t, t)}×{n}" for t, n in counts.items()) + "]"
+
+
 def _strip_text_mention(text: str) -> tuple[str, bool]:
     """兜底：把开头的 "@昵称" / "@QQ号" 当作文本形式的 @。"""
     if not text:
@@ -271,6 +295,7 @@ def handle_event(ev: Any, raw_event: dict[str, Any]) -> None:
     try:
         feature_api.emit("after_parse", event=ev, raw_event=raw_event, group_id=ev.group_id)
         text, at_me, images = ev.text, ev.at_me, ev.images
+        attachments = _attachments_for_event(ev, images)
         if not at_me and text:
             text, mentioned = _strip_text_mention(text)
             at_me = at_me or mentioned
@@ -281,7 +306,7 @@ def handle_event(ev: Any, raw_event: dict[str, Any]) -> None:
                  f"self_id={raw_event.get('self_id')} at_me={at_me} len={len(text)} "
                  f"text={text[:20]!r} segs={types} "
                  f"raw={str(raw_event.get('raw_message') or '')[:40]!r}")
-        if not text and not images:
+        if not text and not images and not attachments:
             return
 
         group_id = ev.group_id
@@ -294,10 +319,15 @@ def handle_event(ev: Any, raw_event: dict[str, Any]) -> None:
 
         log_id = 0
         try:
+            has_image = any(str(a.get("asset_type") or a.get("type") or "") == "image"
+                            for a in attachments)
             log_id = store.group_log_store.add(
                 group_id, user_id, nick, "user",
-                text or (f"[图片×{len(images)}]" if images else ""),
-                kind=("image" if images else "text"),
+                text or _resource_placeholder(attachments),
+                kind=("image" if has_image else ("resource" if attachments else "text")),
+                attachments=attachments,
+                platform=str(getattr(ev, "platform", "") or ""),
+                platform_message_id=str(getattr(ev, "message_id", "") or ""),
             )
         except Exception as exc:  # noqa: BLE001
             _log(f"群聊日志写入异常：{type(exc).__name__}")
@@ -363,6 +393,7 @@ def handle_event(ev: Any, raw_event: dict[str, Any]) -> None:
             "on_message",
             group_id=group_id, user_id=user_id, nick=nick, text=text,
             at_me=at_me, images=images,
+            attachments=attachments, assets_recorded=bool(log_id),
             is_owner=store.address_store.is_owner_uid(user_id),
             source_id=log_id or None, log_id=log_id,
             lexicon_found=found, now=time.time(), event=ev,

@@ -4,6 +4,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 import time
+import re
 from typing import Any
 
 from config import ASSISTANT_ID, DATA_DIR
@@ -270,7 +271,12 @@ CREATE TABLE IF NOT EXISTS group_log (
     role     TEXT    NOT NULL DEFAULT 'user',
     content  TEXT    NOT NULL,
     kind     TEXT    NOT NULL DEFAULT 'text',
-    created  REAL    NOT NULL
+    created  REAL    NOT NULL,
+    platform TEXT    NOT NULL DEFAULT '',
+    platform_message_id TEXT NOT NULL DEFAULT '',
+    parts_expected INTEGER NOT NULL DEFAULT 0,
+    parts_stored   INTEGER NOT NULL DEFAULT 0,
+    ingest_status  TEXT NOT NULL DEFAULT 'complete'
 );
 CREATE INDEX IF NOT EXISTS idx_glog_group ON group_log(group_id, id);
 CREATE INDEX IF NOT EXISTS idx_glog_time ON group_log(group_id, created);
@@ -392,6 +398,37 @@ CREATE TABLE IF NOT EXISTS image_index (
 );
 CREATE INDEX IF NOT EXISTS idx_img_group ON image_index(group_id, id);
 CREATE INDEX IF NOT EXISTS idx_img_msg ON image_index(msg_id);
+
+CREATE TABLE IF NOT EXISTS message_assets (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT   NOT NULL DEFAULT '',
+    message_id  INTEGER NOT NULL DEFAULT 0,
+    group_id    INTEGER NOT NULL DEFAULT 0,
+    user_id     INTEGER NOT NULL DEFAULT 0,
+    nick        TEXT    NOT NULL DEFAULT '',
+    ordinal     INTEGER NOT NULL DEFAULT 0,
+    asset_type  TEXT    NOT NULL DEFAULT 'image',
+    source_url  TEXT    NOT NULL DEFAULT '',
+    local_path  TEXT    NOT NULL DEFAULT '',
+    mime        TEXT    NOT NULL DEFAULT '',
+    bytes       INTEGER NOT NULL DEFAULT 0,
+    sha256      TEXT    NOT NULL DEFAULT '',
+    status      TEXT    NOT NULL DEFAULT 'available',
+    caption     TEXT    NOT NULL DEFAULT '',
+    caption_at  REAL,
+    viewed_at   REAL,
+    raw_json    TEXT    NOT NULL DEFAULT '',
+    created     REAL    NOT NULL,
+    UNIQUE(message_id, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_asset_msg ON message_assets(message_id, ordinal);
+CREATE INDEX IF NOT EXISTS idx_asset_owner_group ON message_assets(assistant_id, group_id, id);
+CREATE INDEX IF NOT EXISTS idx_asset_type ON message_assets(assistant_id, asset_type, created);
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    name    TEXT PRIMARY KEY,
+    applied REAL NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS sticker_sends (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -813,6 +850,15 @@ with _LOCK, _CONN:
     _gcols = [r["name"] for r in _CONN.execute("PRAGMA table_info(group_log)").fetchall()]
     if "assistant_id" not in _gcols:
         _CONN.execute("ALTER TABLE group_log ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
+    for _gcol, _gddl in (
+        ("platform", "TEXT NOT NULL DEFAULT ''"),
+        ("platform_message_id", "TEXT NOT NULL DEFAULT ''"),
+        ("parts_expected", "INTEGER NOT NULL DEFAULT 0"),
+        ("parts_stored", "INTEGER NOT NULL DEFAULT 0"),
+        ("ingest_status", "TEXT NOT NULL DEFAULT 'complete'"),
+    ):
+        if _gcol not in _gcols:
+            _CONN.execute(f"ALTER TABLE group_log ADD COLUMN {_gcol} {_gddl}")
     _CONN.execute("UPDATE group_log SET assistant_id=? WHERE assistant_id=''", (ASSISTANT_ID,))
     _CONN.execute(
         "CREATE INDEX IF NOT EXISTS idx_glog_owner"
@@ -932,6 +978,53 @@ with _LOCK, _CONN:
     _CONN.execute(
         "CREATE INDEX IF NOT EXISTS idx_img_owner ON image_index(assistant_id, group_id, id)"
     )
+    if not _CONN.execute(
+        "SELECT 1 FROM schema_migrations WHERE name='message_assets_v1'"
+    ).fetchone():
+        _legacy_images = _CONN.execute(
+            "SELECT * FROM image_index ORDER BY id ASC"
+        ).fetchall()
+        _ordinal_by_msg: dict[int, int] = {}
+        for _r in _legacy_images:
+            _mid = int(_r["msg_id"] or 0)
+            _ordinal = _ordinal_by_msg.get(_mid, 0) + 1
+            _ordinal_by_msg[_mid] = _ordinal
+            _CONN.execute(
+                "INSERT OR IGNORE INTO message_assets(id,assistant_id,message_id,group_id,"
+                "user_id,nick,ordinal,asset_type,source_url,status,caption,caption_at,"
+                "viewed_at,created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (int(_r["id"]), _r["assistant_id"] or ASSISTANT_ID, _mid, int(_r["group_id"] or 0),
+                 int(_r["user_id"] or 0), _r["nick"] or "", _ordinal,
+                 str(_r["kind"] or "image"), str(_r["url"] or ""), "available",
+                 str(_r["caption"] or ""), _r["caption_at"], _r["viewed_at"],
+                 float(_r["created"] or 0.0)),
+            )
+        for _g in _CONN.execute(
+            "SELECT id,kind,content,group_id,assistant_id FROM group_log"
+        ).fetchall():
+            _stored = _CONN.execute(
+                "SELECT COUNT(*) c FROM message_assets WHERE message_id=? AND assistant_id=?",
+                (int(_g["id"]), _g["assistant_id"] or ASSISTANT_ID),
+            ).fetchone()["c"]
+            _expected = 0
+            if str(_g["kind"] or "") == "image":
+                _m = re.search(r"\[图片×(\d+)\]", str(_g["content"] or ""))
+                if _m:
+                    _expected = int(_m.group(1))
+                elif _stored:
+                    _expected = int(_stored)
+            elif int(_stored or 0) > 0:
+                _expected = int(_stored)
+            _status = "complete" if int(_stored or 0) >= _expected else "partial"
+            _CONN.execute(
+                "UPDATE group_log SET parts_expected=?,parts_stored=?,ingest_status=?"
+                " WHERE id=?",
+                (int(_expected), int(_stored or 0), _status, int(_g["id"])),
+            )
+        _CONN.execute(
+            "INSERT OR REPLACE INTO schema_migrations(name,applied) VALUES (?,?)",
+            ("message_assets_v1", time.time()),
+        )
     _stcols = [r["name"] for r in _CONN.execute("PRAGMA table_info(sticker_sends)").fetchall()]
     if "assistant_id" not in _stcols:
         _CONN.execute("ALTER TABLE sticker_sends ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")

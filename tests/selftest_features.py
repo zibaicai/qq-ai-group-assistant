@@ -13,7 +13,8 @@ NOW = time.time()
 
 def clean() -> None:
     with store._LOCK, store._CONN:
-        for t in ("image_index", "group_log", "milestones", "sticker_sends", "messages"):
+        for t in ("message_assets", "image_index", "group_log", "milestones",
+                  "sticker_sends", "messages"):
             store._CONN.execute(f"DELETE FROM {t} WHERE group_id=?", (GID,))
 
 

@@ -33,6 +33,7 @@ from store import user_aliases as user_alias_store
 from store import group_log as group_log_store
 from store import episodic as episodic_store
 from store import image_index as image_index_store
+from store import message_assets as message_assets_store
 from store import sticker_log as sticker_log_store
 from store import sticker_queue as sticker_queue_store
 from store import learning as learning_store
@@ -67,6 +68,7 @@ __all__ = [
     "group_log_store",
     "episodic_store",
     "image_index_store",
+    "message_assets_store",
     "sticker_log_store",
     "sticker_queue_store",
     "learning_store",

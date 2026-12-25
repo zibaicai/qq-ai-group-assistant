@@ -60,5 +60,6 @@
 | [0054](0054-skill-trajectory-refine-and-curiosity-feedback.md) | 成功任务轨迹再提炼（保留验证状态/版本）+ 好奇提示主人反馈 | Accepted |
 | [0055](0055-conflict-review-and-unified-ranking.md) | 同主题 LLM 矛盾复审 + memory/learning 统一跨来源排序 | Accepted |
 | [0056](0056-skill-binding-suggestions-and-learning-metrics.md) | 技能任务绑定建议（只建议不授权）+ 周指标与长期回归 | Accepted |
+| [0057](0057-unified-message-assets.md) | 统一群消息与通用附件模型（消息完整性计数 + message_assets + 兼容层） | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

@@ -27,15 +27,24 @@ def render_block(ctx) -> str | None:
     return "【最近的图片】（想看某张就调用 view_image，参数 image_id）\n" + "\n".join(lines)
 
 
-def on_message(*, group_id, user_id, nick, images, log_id=0, **_kw) -> None:
-    if not log_id or not images:
+def on_message(*, group_id, user_id, nick, images, log_id=0, attachments=None,
+               assets_recorded=False, **_kw) -> None:
+    # 新链路在 group_log_store.add 的同一事务里已写完全部附件；这里仅兼容旧调用。
+    if not log_id or assets_recorded:
         return
     try:
-        cap = max(1, int(getattr(config, "IMAGE_INDEX_MAX_PER_MESSAGE", 12)))
-        for url in images[:cap]:
-            store.image_index_store.add(
-                group_id, log_id, user_id, nick, url, kind="image",
-            )
+        atts = list(attachments or [])
+        if not atts and images:
+            cap = max(1, int(getattr(config, "IMAGE_INDEX_MAX_PER_MESSAGE", 12)))
+            atts = [{"asset_type": "image", "ordinal": i + 1, "url": str(url),
+                     "source_url": str(url), "status": "available"}
+                    for i, url in enumerate(images[:cap])]
+        if not atts:
+            return
+        store.message_assets_store.record_attachments(
+            int(log_id), atts, group_id=int(group_id), user_id=int(user_id),
+            nick=str(nick or ""), created=_kw.get("now"),
+        )
     except Exception as exc:  # noqa: BLE001
         print(f"[image_memory] 索引写入异常：{type(exc).__name__}", flush=True)
 

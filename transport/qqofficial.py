@@ -290,6 +290,7 @@ class QQOfficialTransport:
                 content = content.replace(f"<@{mid}>", "").strip()
 
         images: list[str] = []
+        attachments: list[dict[str, Any]] = []
         for att in d.get("attachments") or []:
             if not isinstance(att, dict):
                 continue
@@ -297,6 +298,24 @@ class QQOfficialTransport:
             url = str(att.get("url") or "")
             if ctype.startswith("image/") and url:
                 images.append(url)
+            if ctype.startswith("image/"):
+                atype = "image"
+            elif ctype.startswith("video/"):
+                atype = "video"
+            elif ctype.startswith("audio/"):
+                atype = "record"
+            else:
+                atype = "file"
+            attachments.append({
+                "asset_type": atype, "ordinal": len(attachments) + 1,
+                "source_url": url if url.startswith(("http://", "https://")) else "",
+                "name": str(att.get("filename") or att.get("name") or "")[:200],
+                "mime": ctype[:120],
+                "size": att.get("size") or None,
+                "status": "available" if url else "metadata_only",
+                "raw": {k: att.get(k) for k in ("url", "filename", "content_type", "size")
+                        if att.get(k) not in (None, "")},
+            })
 
         group_openid = str(d.get("group_openid") or "")
         if t == "C2C_MESSAGE_CREATE":
@@ -320,6 +339,8 @@ class QQOfficialTransport:
             text=content.strip(),
             at_me=at_me,
             images=images,
+            attachments=attachments,
+            message_id=str(d.get("id") or ""),
             reply_to=str(d.get("id") or "") or None,
             raw=raw,
             chat_type=chat_type,

@@ -45,7 +45,7 @@ def _write(root: Path) -> None:
 
 def clean() -> None:
     with store._LOCK, store._CONN:
-        for t in ("sticker_sends", "image_index", "group_log", "messages"):
+        for t in ("sticker_sends", "message_assets", "image_index", "group_log", "messages"):
             store._CONN.execute(f"DELETE FROM {t} WHERE group_id IN (?,?,?)", (GID, GID2, GID3))
 
 

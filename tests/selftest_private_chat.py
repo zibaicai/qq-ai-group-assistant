@@ -17,7 +17,7 @@ GID2 = 888_099
 def clean(gid: int) -> None:
     with store._LOCK, store._CONN:
         for table in ("messages", "group_log", "milestones", "social", "members",
-                      "facts", "core_memory", "summaries", "image_index", "sticker_sends"):
+    "facts", "core_memory", "summaries", "message_assets", "image_index", "sticker_sends"):
             store._CONN.execute(f"DELETE FROM {table} WHERE group_id=?", (gid,))
 
 

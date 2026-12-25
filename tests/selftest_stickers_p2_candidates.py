@@ -22,7 +22,8 @@ PNG = base64.b64decode(
 
 def clean() -> None:
     with store._LOCK, store._CONN:
-        for t in ("sticker_candidates", "sticker_feedback", "sticker_sends", "image_index", "group_log"):
+        for t in ("sticker_candidates", "sticker_feedback", "sticker_sends",
+                  "message_assets", "image_index", "group_log"):
             store._CONN.execute(f"DELETE FROM {t} WHERE group_id=?", (GID,))
 
 

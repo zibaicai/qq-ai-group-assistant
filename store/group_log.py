@@ -21,18 +21,42 @@ def _aid(assistant_id: str | None = None) -> str:
 
 def add(group_id: int, user_id: int, nick: str, role: str, content: str,
         kind: str = "text", now: float | None = None,
-        assistant_id: str | None = None) -> int:
+        assistant_id: str | None = None, *, attachments: list[dict[str, Any]] | None = None,
+        platform: str = "", platform_message_id: str = "",
+        parts_expected: int | None = None) -> int:
     content = (content or "").strip()
     if not content:
         return 0
     stamp = time.time() if now is None else now
+    atts = list(attachments or [])
+    expected = len(atts) if parts_expected is None else max(0, int(parts_expected))
+    aid = _aid(assistant_id)
     with _LOCK, _CONN:
         cur = _CONN.execute(
-            "INSERT INTO group_log(assistant_id,group_id,user_id,nick,role,content,kind,created)"
-            " VALUES (?,?,?,?,?,?,?,?)",
-            (_aid(assistant_id), int(group_id), int(user_id), nick or "", role, content, kind, stamp),
+            "INSERT INTO group_log(assistant_id,group_id,user_id,nick,role,content,kind,created,"
+            " platform,platform_message_id,parts_expected,parts_stored,ingest_status)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (aid, int(group_id), int(user_id), nick or "", role, content, kind, stamp,
+             str(platform or ""), str(platform_message_id or ""), expected, 0,
+             "pending" if expected else "complete"),
         )
-        return int(cur.lastrowid)
+        message_id = int(cur.lastrowid)
+        if atts:
+            from store import message_assets as message_asset_store
+            stored = message_asset_store.insert_rows_locked(
+                _CONN, message_id, atts, group_id=int(group_id), user_id=int(user_id),
+                nick=nick or "", created=stamp, assistant_id=aid,
+            )
+            _CONN.execute(
+                "UPDATE group_log SET parts_stored=?,ingest_status=? WHERE id=?",
+                (stored, "complete" if stored >= expected else "partial", message_id),
+            )
+        elif expected:
+            _CONN.execute(
+                "UPDATE group_log SET parts_stored=0,ingest_status='partial' WHERE id=?",
+                (message_id,),
+            )
+        return message_id
 
 
 def day_range(date_str: str) -> tuple[float, float]:
@@ -74,10 +98,22 @@ def cleanup(group_id: int, keep: int = KEEP, days: int = DAYS,
         ).fetchall()
         keep_ids = [int(r["id"]) for r in rows]
         marks = ",".join("?" for _ in keep_ids) or "0"
-        cur = _CONN.execute(
-            "DELETE FROM group_log WHERE assistant_id=? AND group_id=?"
+        old_rows = _CONN.execute(
+            "SELECT id FROM group_log WHERE assistant_id=? AND group_id=?"
             f" AND created < ? AND id NOT IN ({marks})",
             [aid, group_id, stamp - days * 86400] + keep_ids,
+        ).fetchall()
+        old_ids = [int(r["id"]) for r in old_rows]
+        if not old_ids:
+            return 0
+        old_marks = ",".join("?" for _ in old_ids)
+        _CONN.execute(
+            f"DELETE FROM message_assets WHERE assistant_id=? AND message_id IN ({old_marks})",
+            [aid] + old_ids,
+        )
+        cur = _CONN.execute(
+            f"DELETE FROM group_log WHERE assistant_id=? AND id IN ({old_marks})",
+            [aid] + old_ids,
         )
         return cur.rowcount
 

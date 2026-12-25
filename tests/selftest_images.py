@@ -14,7 +14,7 @@ NOW = 1_800_000_000.0
 
 def clean() -> None:
     with store._LOCK, store._CONN:
-        for t in ("image_index", "group_log"):
+        for t in ("message_assets", "image_index", "group_log"):
             store._CONN.execute(f"DELETE FROM {t} WHERE group_id=?", (GID,))
     imagecache.clear()
 
@@ -170,7 +170,8 @@ def main() -> None:
     assert "【图片索引回查】" in out9
     assert all(f"#{r['id']}" in out9 for r in found9)
     with store._LOCK, store._CONN:
-        store._CONN.execute("UPDATE image_index SET created=created-3600 WHERE msg_id=?", (mid9,))
+        store._CONN.execute(
+            "UPDATE message_assets SET created=? WHERE message_id=?", (time.time() - 3600, mid9))
     out_old = itools.search_images.handler({"message_id": mid9}, ctx9)
     assert all(f"#{r['id']}" in out_old for r in found9), "按消息号查旧图不应套默认时间窗"
     assert "没有找到" in itools.search_images.handler(

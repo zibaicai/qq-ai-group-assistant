@@ -22,7 +22,8 @@ def local_ts(year, month, day, hour=12):
 
 def clean() -> None:
     with store._LOCK, store._CONN:
-        for table in ("group_log", "diaries", "milestones", "facts", "lessons", "image_index",
+        for table in ("group_log", "diaries", "milestones", "facts", "lessons",
+                      "message_assets", "image_index",
                       "corrections", "self_reflections"):
             if table == "self_reflections":
                 continue
