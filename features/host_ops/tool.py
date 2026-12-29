@@ -6,6 +6,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,8 @@ def _gate(ctx: ToolContext) -> str | None:
         return "这件事只有主人能决定。"
     if str(getattr(ctx, "scene_type", "") or "") not in ("local", "c2c"):
         return "专用主机操作只能在主人本机或主人私聊中使用。"
+    if not str(getattr(config, "HOST_API_TOKEN", "") or "").strip():
+        return "专用主机自主模式未启用：必须先配置非空 HOST_API_TOKEN，避免本机接口无鉴权。"
     return None
 
 
@@ -57,6 +60,102 @@ def _kill_tree(proc: subprocess.Popen) -> None:
             proc.kill()
         except Exception:  # noqa: BLE001
             pass
+
+
+class _WinJob:
+    """Windows Job Object: kill descendants even when the parent exits normally."""
+
+    def __init__(self) -> None:
+        self._handle = None
+        self._kernel32 = None
+
+    @property
+    def attached(self) -> bool:
+        return self._handle is not None
+
+    def attach(self, proc: subprocess.Popen) -> bool:
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _Basic(ctypes.Structure):
+                _fields_ = [
+                    ("PerProcessUserTimeLimit", ctypes.c_int64),
+                    ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_void_p),
+                    ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD),
+                ]
+
+            class _Io(ctypes.Structure):
+                _fields_ = [("Ops", ctypes.c_uint64 * 6)]
+
+            class _Extended(ctypes.Structure):
+                _fields_ = [
+                    ("BasicLimitInformation", _Basic),
+                    ("IoInfo", _Io),
+                    ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t),
+                ]
+
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+            k.CreateJobObjectW.restype = wintypes.HANDLE
+            k.SetInformationJobObject.argtypes = [
+                wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+            ]
+            k.SetInformationJobObject.restype = wintypes.BOOL
+            k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            k.AssignProcessToJobObject.restype = wintypes.BOOL
+            k.CloseHandle.argtypes = [wintypes.HANDLE]
+            h = k.CreateJobObjectW(None, None)
+            if not h:
+                return False
+            info = _Extended()
+            info.BasicLimitInformation.LimitFlags = 0x2000  # KILL_ON_JOB_CLOSE
+            if not k.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info)):
+                k.CloseHandle(h)
+                return False
+            if not k.AssignProcessToJobObject(h, wintypes.HANDLE(int(proc._handle))):
+                k.CloseHandle(h)
+                return False
+            self._handle = h
+            self._kernel32 = k
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def close(self) -> None:
+        h, k = self._handle, self._kernel32
+        self._handle = None
+        self._kernel32 = None
+        if h and k is not None:
+            try:
+                k.CloseHandle(h)
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def _drain(stream, limit: int, out: list) -> None:
+    buf = bytearray()
+    total = 0
+    try:
+        while True:
+            chunk = stream.read(4096)
+            if not chunk:
+                break
+            total += len(chunk)
+            if len(buf) < limit:
+                buf.extend(chunk[:max(0, limit - len(buf))])
+    except Exception:  # noqa: BLE001
+        pass
+    out.append((bytes(buf), total))
 
 
 def _decode(raw: bytes | None, max_chars: int) -> str:
@@ -105,7 +204,13 @@ def host_exec(args: dict[str, Any], ctx: ToolContext) -> str:
     if shell == "python":
         argv = [sys.executable, "-c", command]
     elif sys.platform.startswith("win"):
-        if shell == "cmd":
+        if shell in ("bash", "sh"):
+            exe = shutil.which(shell)
+            if not exe:
+                run_id = _audit("host_exec", "exec", str(cwd), command[:500], status="error")
+                return f"找不到 {shell} 可执行文件（审计 #{run_id}）。"
+            argv = [exe, "-lc", command]
+        elif shell == "cmd":
             argv = ["cmd.exe", "/d", "/s", "/c", command]
         else:
             argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command]
@@ -130,25 +235,48 @@ def host_exec(args: dict[str, Any], ctx: ToolContext) -> str:
         run_id = _audit("host_exec", "exec", str(cwd), command[:500], status="error",
                         duration_ms=int((time.time() - started) * 1000))
         return f"启动失败：{type(exc).__name__}（审计 #{run_id}）"
+    job = _WinJob()
+    if sys.platform.startswith("win"):
+        job.attach(proc)
+    max_chars = max(500, int(getattr(config, "HOST_AUTONOMY_MAX_OUTPUT", 20000)))
+    cap_bytes = max(2000, max_chars * 4)
+    out_box: list = []
+    err_box: list = []
+    t_out = threading.Thread(target=_drain, args=(proc.stdout, cap_bytes, out_box), daemon=True)
+    t_err = threading.Thread(target=_drain, args=(proc.stderr, cap_bytes, err_box), daemon=True)
+    t_out.start()
+    t_err.start()
     try:
         try:
-            out_b, err_b = proc.communicate(timeout=timeout)
+            proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             timed_out = True
-            _kill_tree(proc)
+            if job.attached:
+                job.close()
+            else:
+                _kill_tree(proc)
             try:
-                out_b, err_b = proc.communicate(timeout=5)
-            except Exception:  # noqa: BLE001
-                out_b, err_b = b"", b""
-    finally:
-        if proc.poll() is None:
-            try:
-                proc.kill()
+                proc.wait(timeout=5)
             except Exception:  # noqa: BLE001
                 pass
-    max_chars = max(500, int(getattr(config, "HOST_AUTONOMY_MAX_OUTPUT", 20000)))
+    finally:
+        if job.attached:
+            job.close()
+    t_out.join(timeout=3)
+    t_err.join(timeout=3)
+    for stream in (proc.stdout, proc.stderr):
+        try:
+            stream.close()
+        except Exception:  # noqa: BLE001
+            pass
+    out_b, out_total = out_box[0] if out_box else (b"", 0)
+    err_b, err_total = err_box[0] if err_box else (b"", 0)
     stdout = _decode(out_b, max_chars)
     stderr = _decode(err_b, max_chars)
+    if out_total > cap_bytes:
+        stdout += "\n…（输出已截断）"
+    if err_total > cap_bytes:
+        stderr += "\n…（输出已截断）"
     status = "timeout" if timed_out else ("ok" if proc.returncode == 0 else "failed")
     duration_ms = int((time.time() - started) * 1000)
     run_id = _audit("host_exec", "exec", str(cwd), command[:500], status=status,
@@ -220,8 +348,10 @@ def host_write_file(args: dict[str, Any], ctx: ToolContext) -> str:
         if path.exists() and path.is_file() and not append:
             bdir = Path(getattr(config, "DATA_DIR", Path.cwd() / "data")) / "host_ops_backups"
             bdir.mkdir(parents=True, exist_ok=True)
-            backup_path = bdir / (time.strftime("%Y%m%d-%H%M%S") + "-" + path.name[:80] + ".bak")
-            if not backup_path.exists() and path.stat().st_size <= 2_000_000:
+            backup_path = bdir / (
+                time.strftime("%Y%m%d-%H%M%S") + f"-{time.time_ns()}-" + path.name[:80] + ".bak"
+            )
+            if path.stat().st_size <= 2_000_000:
                 shutil.copy2(path, backup_path)
                 backup = str(backup_path)
         mode = "a" if append else "w"

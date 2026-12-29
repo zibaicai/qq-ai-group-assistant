@@ -58,6 +58,8 @@ def main() -> None:
     for rel in ("AGENTS.md", "docs/adr/README.md", "docs/design/README.md",
                 "docs/adr/0063-document-layering.md",
                 "docs/adr/0064-local-task-isolation-capability-declaration.md",
+                "docs/adr/0065-host-autonomy-safety-hardening.md",
+                "docs/design/专用主机自主模式-v1.md",
                 "docs/plan/当前任务队列.md",
                 "docs/adr/0005-private-chat-c2c.md", "docs/design/私聊-C2C-设计.md",
                 "docs/adr/0006-assistant-capability-scene-boundary.md",

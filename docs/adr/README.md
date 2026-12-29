@@ -68,5 +68,6 @@
 | [0062](0062-scene-agnostic-context-assembly.md) | 场景无关上下文装配（B5；scene provider + ambient_context；本地 session 过滤） | Accepted |
 | [0063](0063-document-layering.md) | 文档分层与入口去重（规范/决策/设计/状态） | Accepted |
 | [0064](0064-local-task-isolation-capability-declaration.md) | 本机任务隔离真实边界与模板安全元数据（Tier 0；Tier 1/2 仍待条件） | Accepted |
+| [0065](0065-host-autonomy-safety-hardening.md) | 专用主机自主模式安全前置与进程清理硬化 | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

@@ -705,6 +705,12 @@ def main() -> None:
     print(f"[{time.strftime('%H:%M:%S')}] 主机服务启动 pid={os.getpid()} "
           f"http://{config.HOST_API_HOST}:{config.HOST_API_PORT}/host/v1/status",
           flush=True)
+    if bool(getattr(config, "HOST_AUTONOMY_ENABLED", False)):
+        if not str(getattr(config, "HOST_API_TOKEN", "") or "").strip():
+            print("[host] 专用主机自主模式已配置但缺少 HOST_API_TOKEN：host_ops 工具将拒绝", flush=True)
+        else:
+            print("[host] 专用主机自主模式已启用（owner-only；通用 exec/文件，无 OS 沙箱/网络隔离）",
+                  flush=True)
     try:
         while True:
             time.sleep(3600)
