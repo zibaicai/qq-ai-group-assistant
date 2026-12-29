@@ -48,6 +48,10 @@ class Event:
     message_id: str = ""
     reply_to: str | None = None
     reply_to_bot: bool = False   # 本轮引用了助手自己的一条消息（平台能确认时）
+    quoted_message_id: str = ""  # 被引用消息的平台 id（OneBot reply/官方 message_reference）
+    quoted_text: str = ""        # 适配器能取到时的被引用内容摘要；取不到留空
+    quoted_nick: str = ""
+    quoted_is_bot: bool = False
     raw: dict[str, Any] = field(default_factory=dict)
     chat_type: str = "group"     # group | c2c（私聊）
 

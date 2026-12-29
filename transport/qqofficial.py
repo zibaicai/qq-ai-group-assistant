@@ -329,6 +329,12 @@ class QQOfficialTransport:
         else:
             member = str(author.get("member_openid") or author.get("id") or "")
         nick = str(author.get("member_nickname") or author.get("username") or member or "某人")
+        reference = d.get("message_reference") or {}
+        quoted_id = ""
+        if isinstance(reference, dict):
+            quoted_id = str(reference.get("message_id") or reference.get("id") or "")
+        if quoted_id and quoted_id == str(d.get("id") or ""):
+            quoted_id = ""
         return Event(
             platform=self.name,
             group_key=group_openid,
@@ -342,6 +348,7 @@ class QQOfficialTransport:
             attachments=attachments,
             message_id=str(d.get("id") or ""),
             reply_to=str(d.get("id") or "") or None,
+            quoted_message_id=quoted_id,
             raw=raw,
             chat_type=chat_type,
         )

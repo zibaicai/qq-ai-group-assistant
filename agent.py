@@ -297,13 +297,15 @@ def _run_agent_impl(group_id: int, user_id: int, nick: str, text: str,
                     images: list[str] | None = None, *, is_private: bool = False,
                     is_owner: bool | None = None, turn_id: str = "", injection_id: str = "",
                     scene_type: str = "", session_id: str = "",
-                    ambient_context: str = "") -> AgentReply:
+                    ambient_context: str = "",
+                    source_log_ids: list[int] | None = None) -> AgentReply:
     """处理一条（或合并后的）消息，返回要发到群里的文本。"""
     images = images or []
     stored = text or (f"[图片×{len(images)}]" if images else "")
     source_scene_type = scene_type or ("c2c" if is_private else "group")
     store.add_message(group_id, user_id, nick, "user", stored, pinned=True,
-                      scene_type=source_scene_type, session_id=session_id)
+                      scene_type=source_scene_type, session_id=session_id,
+                      source_log_ids=source_log_ids)
 
     mode = persona.classify(text, has_image=bool(images))
     if is_owner is None:
@@ -440,7 +442,8 @@ def _run_agent_impl(group_id: int, user_id: int, nick: str, text: str,
 def run_agent(group_id: int, user_id: int, nick: str, text: str,
               images: list[str] | None = None, *, is_private: bool = False,
               is_owner: bool | None = None, scene_type: str = "",
-              session_id: str = "", ambient_context: str = "") -> AgentReply:
+              session_id: str = "", ambient_context: str = "",
+              source_log_ids: list[int] | None = None) -> AgentReply:
     """Generate one reply with a turn/injection id for learning attribution."""
     import uuid as _uuid
     turn_id = _uuid.uuid4().hex
@@ -450,6 +453,7 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
         is_owner=is_owner, turn_id=turn_id, injection_id=injection_id,
         scene_type=scene_type, session_id=session_id,
         ambient_context=ambient_context,
+        source_log_ids=source_log_ids,
     )
     try:
         reply.turn_id = turn_id

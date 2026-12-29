@@ -31,7 +31,10 @@ CREATE TABLE IF NOT EXISTS messages (
     content   TEXT NOT NULL,
     chars     INTEGER NOT NULL,
     pinned    INTEGER NOT NULL DEFAULT 0,
-    created   REAL NOT NULL
+    created   REAL NOT NULL,
+    scene_type TEXT NOT NULL DEFAULT '',
+    session_id TEXT NOT NULL DEFAULT '',
+    source_log_ids TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_msg_group ON messages(group_id, id);
 
@@ -53,6 +56,16 @@ CREATE TABLE IF NOT EXISTS summaries (
     upto_id  INTEGER NOT NULL,
     text     TEXT NOT NULL,
     created  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scene_context_cursors (
+    assistant_id TEXT NOT NULL DEFAULT '',
+    scene_type   TEXT NOT NULL,
+    scene_id     TEXT NOT NULL,
+    session_id   TEXT NOT NULL DEFAULT '',
+    high_water_id INTEGER NOT NULL DEFAULT 0,
+    updated      REAL NOT NULL,
+    PRIMARY KEY (assistant_id, scene_type, scene_id, session_id)
 );
 
 CREATE TABLE IF NOT EXISTS search_cache (
@@ -276,7 +289,10 @@ CREATE TABLE IF NOT EXISTS group_log (
     platform_message_id TEXT NOT NULL DEFAULT '',
     parts_expected INTEGER NOT NULL DEFAULT 0,
     parts_stored   INTEGER NOT NULL DEFAULT 0,
-    ingest_status  TEXT NOT NULL DEFAULT 'complete'
+    ingest_status  TEXT NOT NULL DEFAULT 'complete',
+    reply_to_log_id INTEGER NOT NULL DEFAULT 0,
+    quote_text   TEXT NOT NULL DEFAULT '',
+    quote_nick   TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_glog_group ON group_log(group_id, id);
 CREATE INDEX IF NOT EXISTS idx_glog_time ON group_log(group_id, created);
@@ -830,6 +846,9 @@ if "scene_type" not in _msg_cols:
 if "session_id" not in _msg_cols:
     with _LOCK, _CONN:
         _CONN.execute("ALTER TABLE messages ADD COLUMN session_id TEXT NOT NULL DEFAULT ''")
+if "source_log_ids" not in _msg_cols:
+    with _LOCK, _CONN:
+        _CONN.execute("ALTER TABLE messages ADD COLUMN source_log_ids TEXT NOT NULL DEFAULT '[]'")
 
 # 旧库迁移：facts 表补 user_id 列（新库已含该列）
 _cols = [r["name"] for r in _CONN.execute("PRAGMA table_info(facts)").fetchall()]
@@ -903,6 +922,9 @@ with _LOCK, _CONN:
         ("parts_expected", "INTEGER NOT NULL DEFAULT 0"),
         ("parts_stored", "INTEGER NOT NULL DEFAULT 0"),
         ("ingest_status", "TEXT NOT NULL DEFAULT 'complete'"),
+        ("reply_to_log_id", "INTEGER NOT NULL DEFAULT 0"),
+        ("quote_text", "TEXT NOT NULL DEFAULT ''"),
+        ("quote_nick", "TEXT NOT NULL DEFAULT ''"),
     ):
         if _gcol not in _gcols:
             _CONN.execute(f"ALTER TABLE group_log ADD COLUMN {_gcol} {_gddl}")

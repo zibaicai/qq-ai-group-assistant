@@ -23,7 +23,8 @@ def add(group_id: int, user_id: int, nick: str, role: str, content: str,
         kind: str = "text", now: float | None = None,
         assistant_id: str | None = None, *, attachments: list[dict[str, Any]] | None = None,
         platform: str = "", platform_message_id: str = "",
-        parts_expected: int | None = None) -> int:
+        parts_expected: int | None = None, reply_to_log_id: int = 0,
+        quote_text: str = "", quote_nick: str = "") -> int:
     content = (content or "").strip()
     if not content:
         return 0
@@ -34,11 +35,13 @@ def add(group_id: int, user_id: int, nick: str, role: str, content: str,
     with _LOCK, _CONN:
         cur = _CONN.execute(
             "INSERT INTO group_log(assistant_id,group_id,user_id,nick,role,content,kind,created,"
-            " platform,platform_message_id,parts_expected,parts_stored,ingest_status)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " platform,platform_message_id,parts_expected,parts_stored,ingest_status,"
+            " reply_to_log_id,quote_text,quote_nick)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (aid, int(group_id), int(user_id), nick or "", role, content, kind, stamp,
              str(platform or ""), str(platform_message_id or ""), expected, 0,
-             "pending" if expected else "complete"),
+             "pending" if expected else "complete", max(0, int(reply_to_log_id or 0)),
+             str(quote_text or "")[:500], str(quote_nick or "")[:80]),
         )
         message_id = int(cur.lastrowid)
         if atts:
@@ -92,6 +95,59 @@ def recent_before(group_id: int, before_id: int, *, limit: int = 15,
             (_aid(assistant_id), int(group_id), int(before_id), cutoff, max(1, int(limit))),
         ).fetchall()
     return [dict(r) for r in reversed(rows)]
+
+
+_CONTEXT_COLUMNS = (
+    "id,group_id,user_id,nick,role,content,kind,created,platform,platform_message_id,"
+    "parts_expected,parts_stored,reply_to_log_id,quote_text,quote_nick"
+)
+
+
+def context_rows(group_id: int, *, before_id: int, after_id: int = 0,
+                 limit: int = 100, assistant_id: str | None = None) -> list[dict[str, Any]]:
+    """Rows in an id range (newest first) for a scene context provider."""
+    if int(before_id or 0) <= 0:
+        return []
+    with _LOCK:
+        rows = _CONN.execute(
+            f"SELECT {_CONTEXT_COLUMNS} FROM group_log"
+            " WHERE assistant_id=? AND group_id=? AND id<? AND id>?"
+            " ORDER BY id DESC LIMIT ?",
+            (_aid(assistant_id), int(group_id), int(before_id), max(0, int(after_id or 0)),
+             max(1, int(limit))),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_by_id(message_id: int, assistant_id: str | None = None) -> dict[str, Any] | None:
+    if int(message_id or 0) <= 0:
+        return None
+    with _LOCK:
+        row = _CONN.execute(
+            f"SELECT {_CONTEXT_COLUMNS} FROM group_log WHERE assistant_id=? AND id=?",
+            (_aid(assistant_id), int(message_id)),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def find_by_platform_message_id(group_id: int, platform_message_id: str,
+                                platform: str = "",
+                                assistant_id: str | None = None) -> dict[str, Any] | None:
+    mid = str(platform_message_id or "").strip()
+    if not mid:
+        return None
+    where = ["assistant_id=?", "group_id=?", "platform_message_id=?"]
+    params: list[Any] = [_aid(assistant_id), int(group_id), mid]
+    if platform:
+        where.append("platform=?")
+        params.append(str(platform))
+    with _LOCK:
+        row = _CONN.execute(
+            f"SELECT {_CONTEXT_COLUMNS} FROM group_log WHERE " + " AND ".join(where)
+            + " ORDER BY id DESC LIMIT 1",
+            params,
+        ).fetchone()
+    return dict(row) if row else None
 
 
 def groups_on_date(date_str: str, assistant_id: str | None = None) -> list[int]:

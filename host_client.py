@@ -52,10 +52,13 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
               images: list[str] | None = None, *, is_private: bool = False,
               is_owner: bool | None = None, group_key: str = "",
               reply_to: str | None = None,
-              ambient_context: str = "") -> agent.AgentReply | SceneReply:
+              ambient_context: str = "",
+              source_log_ids: list[int] | None = None) -> agent.AgentReply | SceneReply:
     """和 agent.run_agent 同签名；委托开启时走本机主机 API。"""
     if not bool(getattr(config, "HOST_DELEGATE", False)):
         extra = {"ambient_context": ambient_context} if ambient_context else {}
+        if source_log_ids:
+            extra["source_log_ids"] = list(source_log_ids)
         return agent.run_agent(
             group_id, user_id, nick, text, images,
             is_private=is_private, is_owner=is_owner, **extra,
@@ -69,6 +72,7 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
         "is_private": bool(is_private), "is_owner": is_owner,
         "group_key": str(group_key or ""), "reply_to": reply_to,
         "ambient_context": str(ambient_context or "")[:8000],
+        "source_log_ids": [int(x) for x in (source_log_ids or [])][:60],
         "platform": caps.platform(), "capabilities": caps.capabilities(),
     }
     try:
@@ -93,6 +97,8 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
             return agent.run_agent(
                 group_id, user_id, nick, text, images,
                 is_private=is_private, is_owner=is_owner,
+                ambient_context=ambient_context,
+                source_log_ids=list(source_log_ids or []),
             )
         return agent.AgentReply(
             "主机服务暂时不可用，这次没能生成回复。", "task", store_history=False

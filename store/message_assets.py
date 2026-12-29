@@ -168,3 +168,23 @@ def message_integrity(message_id: int, assistant_id: str | None = None) -> dict[
             (int(message_id), _aid(assistant_id)),
         ).fetchone()
     return dict(row) if row else None
+
+
+def type_counts(message_ids: list[int],
+                assistant_id: str | None = None) -> dict[int, dict[str, int]]:
+    """Counts by asset type for several messages, without exposing URLs/bytes."""
+    ids = sorted({int(x) for x in message_ids or [] if int(x or 0) > 0})
+    if not ids:
+        return {}
+    marks = ",".join("?" for _ in ids)
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT message_id, asset_type, COUNT(*) c FROM message_assets"
+            f" WHERE assistant_id=? AND message_id IN ({marks})"
+            " GROUP BY message_id, asset_type",
+            [_aid(assistant_id)] + ids,
+        ).fetchall()
+    out: dict[int, dict[str, int]] = {}
+    for row in rows:
+        out.setdefault(int(row["message_id"]), {})[str(row["asset_type"] or "file")] = int(row["c"] or 0)
+    return out

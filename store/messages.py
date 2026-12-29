@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
@@ -13,15 +14,69 @@ def _aid(assistant_id: str | None = None) -> str:
 
 def add_message(group_id: int, user_id: int, nick: str, role: str, content: str,
                 pinned: bool = False, assistant_id: str | None = None,
-                scene_type: str = "", session_id: str = "") -> int:
+                scene_type: str = "", session_id: str = "",
+                source_log_ids: list[int] | None = None) -> int:
     with _LOCK, _CONN:
         cur = _CONN.execute(
-            "INSERT INTO messages(assistant_id,group_id,user_id,nick,role,content,chars,pinned,created,scene_type,session_id)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO messages(assistant_id,group_id,user_id,nick,role,content,chars,pinned,"
+            "created,scene_type,session_id,source_log_ids)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (_aid(assistant_id), group_id, user_id, nick, role, content, len(content),
-             int(pinned), time.time(), str(scene_type or "")[:20], str(session_id or "")[:120]),
+             int(pinned), time.time(), str(scene_type or "")[:20],
+             str(session_id or "")[:120], _source_ids_json(source_log_ids)),
         )
         return int(cur.lastrowid)
+
+
+def _source_ids_json(values: list[int] | None) -> str:
+    out: list[int] = []
+    for value in values or []:
+        try:
+            n = int(value)
+        except (TypeError, ValueError):
+            continue
+        if n > 0 and n not in out:
+            out.append(n)
+    return json.dumps(out, separators=(",", ":"))
+
+
+def set_message_source_log_ids(message_id: int, source_log_ids: list[int],
+                               assistant_id: str | None = None) -> bool:
+    """Attach already-existing scene log ids to one saved history row."""
+    with _LOCK, _CONN:
+        cur = _CONN.execute(
+            "UPDATE messages SET source_log_ids=? WHERE id=? AND assistant_id=?",
+            (_source_ids_json(source_log_ids), int(message_id or 0), _aid(assistant_id)),
+        )
+    return bool(cur.rowcount)
+
+
+def used_source_log_ids(group_id: int, limit: int = 200, scene_type: str = "group",
+                        assistant_id: str | None = None) -> set[int]:
+    """Ids of scene log rows already represented by saved `messages` rows."""
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT source_log_ids FROM messages WHERE assistant_id=? AND group_id=?"
+            " AND scene_type=? ORDER BY id DESC LIMIT ?",
+            (_aid(assistant_id), int(group_id), str(scene_type), max(1, int(limit))),
+        ).fetchall()
+    used: set[int] = set()
+    for row in rows:
+        raw = row["source_log_ids"]
+        if isinstance(raw, str) and raw.strip():
+            try:
+                values = json.loads(raw)
+            except (TypeError, ValueError):
+                values = []
+            if isinstance(values, list):
+                for value in values:
+                    try:
+                        n = int(value)
+                    except (TypeError, ValueError):
+                        continue
+                    if n > 0:
+                        used.add(n)
+    return used
 
 
 def recent_messages(group_id: int, limit: int = 40,

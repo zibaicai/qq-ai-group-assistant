@@ -12,6 +12,37 @@ def _http_url(value: Any) -> str:
     return value if isinstance(value, str) and value.startswith(("http://", "https://")) else ""
 
 
+def _quote_excerpt(data: dict[str, Any]) -> str:
+    """Best-effort plain text/placeholder summary of a fetched quoted message."""
+    msg = data.get("message")
+    parts: list[str] = []
+    if isinstance(msg, list):
+        for seg in msg:
+            if not isinstance(seg, dict):
+                continue
+            kind = str(seg.get("type") or "")
+            raw = seg.get("data") or {}
+            if kind == "text":
+                parts.append(str(raw.get("text") or ""))
+            elif kind == "at":
+                continue
+            elif kind == "image":
+                parts.append("[图片]")
+            elif kind in ("video", "record", "file", "face"):
+                label = {"video": "视频", "record": "语音", "file": "文件", "face": "表情"}[kind]
+                parts.append(f"[{label}]")
+            elif kind != "reply":
+                parts.append(f"[{kind or '附件'}]")
+    elif isinstance(msg, str):
+        parts.append(msg)
+    if not parts:
+        parts.append(str(data.get("raw_message") or ""))
+    text = " ".join(parts)
+    text = re.sub(r"\[CQ:[^\]]+\]", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:300]
+
+
 def _attachment(kind: str, data: dict[str, Any], ordinal: int) -> dict[str, Any]:
     url = _http_url(data.get("url")) or _http_url(data.get("file"))
     raw = {}
@@ -92,14 +123,21 @@ class OneBotTransport:
                 reply_id = found_reply.group(1)
 
         reply_to_bot = False
-        if reply_id and not at_me:
+        quoted_message_id = reply_id
+        quoted_text = ""
+        quoted_nick = ""
+        quoted_is_bot = False
+        if reply_id:
             try:
                 mid: Any = int(reply_id) if str(reply_id).isdigit() else reply_id
                 called = onebot.api_call("get_msg", message_id=mid, _timeout=4)
                 data = called.get("data") or {}
                 sender = data.get("sender") or {}
                 uid = str(sender.get("user_id") or "")
-                reply_to_bot = bool(uid and self_id and uid == self_id)
+                quoted_is_bot = bool(uid and self_id and uid == self_id)
+                reply_to_bot = quoted_is_bot
+                quoted_nick = str(sender.get("card") or sender.get("nickname") or uid or "")
+                quoted_text = _quote_excerpt(data)
             except Exception:  # noqa: BLE001
                 reply_to_bot = False
 
@@ -120,6 +158,10 @@ class OneBotTransport:
             images=images,
             reply_to=reply_id or None,
             reply_to_bot=reply_to_bot,
+            quoted_message_id=quoted_message_id,
+            quoted_text=quoted_text,
+            quoted_nick=quoted_nick,
+            quoted_is_bot=quoted_is_bot,
             raw=raw,
             attachments=attachments,
             message_id=str(raw.get("message_id") or ""),

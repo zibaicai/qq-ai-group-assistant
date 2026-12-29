@@ -160,25 +160,26 @@ def _register_actions(actions: list[Any]) -> tuple[str, list[dict[str, Any]]]:
 def _call_agent(group_id: int, user_id: int, nick: str, text: str,
                 images: list[str] | None = None, *, is_private: bool = False,
                 is_owner: bool | None = None, scene_type: str = "",
-                session_id: str = "", ambient_context: str = ""):
+                session_id: str = "", ambient_context: str = "",
+                source_log_ids: list[int] | None = None):
     """Call agent.run_agent, staying compatible with older test/back-end fakes."""
     try:
         params = inspect.signature(agent.run_agent).parameters
         supports = "scene_type" in params or any(
             p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
         )
+        accepts_kwargs = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
     except (TypeError, ValueError):
         supports = False
+        accepts_kwargs = False
     if supports:
         extra: dict[str, Any] = {}
-        try:
-            p2 = inspect.signature(agent.run_agent).parameters
-            if "ambient_context" in p2 or any(
-                p.kind == inspect.Parameter.VAR_KEYWORD for p in p2.values()
-            ):
-                extra["ambient_context"] = ambient_context
-        except (TypeError, ValueError):
-            pass
+        if "ambient_context" in params or accepts_kwargs:
+            extra["ambient_context"] = ambient_context
+        if "source_log_ids" in params or accepts_kwargs:
+            extra["source_log_ids"] = list(source_log_ids or [])
         return agent.run_agent(
             group_id, user_id, nick, text, images, is_private=is_private,
             is_owner=is_owner, scene_type=scene_type, session_id=session_id,
@@ -193,7 +194,8 @@ def _run_scene_reply(scene: str, group_id: int, user_id: int, nick: str,
                      text: str, images: list[str], *, is_private: bool,
                      is_owner: bool | None, platform: str,
                      capabilities: dict[str, Any], group_key: str,
-                     reply_to: str | None, ambient_context: str = "") -> dict[str, Any]:
+                     reply_to: str | None, ambient_context: str = "",
+                     source_log_ids: list[int] | None = None) -> dict[str, Any]:
     """串行执行场景 agent + 群聊回复后处理，并保留待回执的 action 回调。"""
     with _agent_lock:
         old_platform = caps.platform()
@@ -205,6 +207,7 @@ def _run_scene_reply(scene: str, group_id: int, user_id: int, nick: str,
                 is_private=is_private, is_owner=is_owner,
                 scene_type=("group" if scene == "group" else "c2c"), session_id="",
                 ambient_context=ambient_context,
+                source_log_ids=source_log_ids,
             )
             if scene == "group":
                 feature_api.ensure_loaded()
@@ -529,6 +532,16 @@ class HostHandler(BaseHTTPRequestHandler):
         if (not text and not images) or len(text) > TEXT_MAX * 2:
             self._send(400, {"ok": False, "error": "bad_text"})
             return
+        raw_source_ids = body.get("source_log_ids") or []
+        source_log_ids: list[int] = []
+        if isinstance(raw_source_ids, list):
+            for value in raw_source_ids[:60]:
+                try:
+                    n = int(value)
+                except (TypeError, ValueError):
+                    continue
+                if n > 0 and n not in source_log_ids:
+                    source_log_ids.append(n)
         nick = str(body.get("nick") or "群友").strip()[:80] or "群友"
         is_owner = body.get("is_owner")
         if is_owner is not None:
@@ -551,6 +564,7 @@ class HostHandler(BaseHTTPRequestHandler):
                 group_key=str(body.get("group_key") or "")[:120],
                 reply_to=(str(body["reply_to"])[:120] if body.get("reply_to") else None),
                 ambient_context=str(body.get("ambient_context") or "")[:8000],
+                source_log_ids=source_log_ids,
             )
             self._send(200, {
                 "ok": True,

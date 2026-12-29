@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from store.db import _CONN, _LOCK, DATA_DIR
 from store.messages import (add_message, recent_messages, messages_after, search_messages, stats,
-                            cleanup_local, delete_local)
+                            cleanup_local, delete_local, set_message_source_log_ids,
+                            used_source_log_ids)
 from store import messages as messages_store
 from store.memory import (add_fact, list_facts, facts_for, get_summary, set_summary,
                            facts_as_of, fact_timeline, forget, fact_stats,
@@ -39,6 +40,7 @@ from store import sticker_queue as sticker_queue_store
 from store import learning as learning_store
 from store import local_tasks as local_tasks_store
 from store import host_ops as host_ops_store
+from store import scene_context as scene_context_store
 from store import shared_memory as shared_memory_store
 from store import lexicon as lexicon_store
 from store.members import (
@@ -50,6 +52,7 @@ from store.members import (
 __all__ = [
     "add_message", "recent_messages", "messages_after", "search_messages", "stats",
     "cleanup_local", "delete_local", "messages_store",
+    "set_message_source_log_ids", "used_source_log_ids",
     "add_fact", "list_facts", "facts_for", "get_summary", "set_summary",
     "facts_as_of", "fact_timeline", "forget", "fact_stats",
     "core_add", "core_list", "core_remove", "core_stats",
@@ -75,6 +78,7 @@ __all__ = [
     "learning_store",
     "local_tasks_store",
     "host_ops_store",
+    "scene_context_store",
     "shared_memory_store",
     "ensure_member", "upsert_members", "get_member", "resolve_member", "display_name", "split_name",
     "call_name", "observe_names", "name_stats_top", "note_name_use",
