@@ -108,12 +108,20 @@ def log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-def _is_duplicate_event(ev: Any) -> bool:
-    """同一平台同一场景的 message id 去重（防重连/重投导致重复回复）。"""
-    msg_id = str(getattr(ev, "reply_to", "") or "")
+def _event_dedupe_id(ev: Any) -> str:
+    """Own message id; bot reply targets are not event identities."""
+    msg_id = str(getattr(ev, "message_id", "") or "")
     if not msg_id:
         raw = getattr(ev, "raw", {}) or {}
         msg_id = str(raw.get("message_id") or "")
+    if not msg_id:
+        msg_id = str(getattr(ev, "reply_to", "") or "")
+    return msg_id
+
+
+def _is_duplicate_event(ev: Any) -> bool:
+    """同一平台同一场景的 message id 去重（防重连/重投导致重复回复）。"""
+    msg_id = _event_dedupe_id(ev)
     if not msg_id:
         return False
     key = f"{getattr(ev, 'platform', '')}:{getattr(ev, 'chat_type', '')}:{msg_id}"
@@ -137,7 +145,7 @@ def on_event(raw_event: dict[str, Any]) -> None:
             return
         if _is_duplicate_event(ev):
             log(f"重复事件已忽略：platform={ev.platform} chat_type={ev.chat_type} "
-                f"id={ev.reply_to or ''}")
+                 f"id={_event_dedupe_id(ev) or ''}")
             return
         if ev.is_private:
             _handle_private_event(ev)

@@ -119,6 +119,26 @@ def context_rows(group_id: int, *, before_id: int, after_id: int = 0,
     return [dict(r) for r in rows]
 
 
+def recent_rows(group_id: int, *, limit: int = 80, before_id: int = 0,
+                assistant_id: str | None = None) -> list[dict[str, Any]]:
+    """Latest current-group rows, oldest→newest, optionally paged before an id."""
+    aid = _aid(assistant_id)
+    anchor = int(before_id or 0)
+    if anchor <= 0:
+        with _LOCK:
+            row = _CONN.execute(
+                "SELECT COALESCE(MAX(id), 0) + 1 AS anchor FROM group_log"
+                " WHERE assistant_id=? AND group_id=?",
+                (aid, int(group_id)),
+            ).fetchone()
+        anchor = int(row["anchor"] if row else 1)
+    rows = context_rows(
+        int(group_id), before_id=anchor, after_id=0,
+        limit=max(1, int(limit)), assistant_id=aid,
+    )
+    return list(reversed(rows))
+
+
 def get_by_id(message_id: int, assistant_id: str | None = None) -> dict[str, Any] | None:
     if int(message_id or 0) <= 0:
         return None

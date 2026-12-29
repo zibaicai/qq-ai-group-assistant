@@ -84,8 +84,7 @@ def _trim(group_id: int, msgs: list[dict[str, Any]], budget: int, *,
             if id(m) in keep_ids:
                 keep_ids.discard(id(m))
                 total_chars -= m["chars"]
-                if not m.get("pinned"):
-                    dropped.append(m)
+                dropped.append(m)
     kept = [m for m in msgs if id(m) in keep_ids]
 
     if dropped:
@@ -99,7 +98,7 @@ def _append_summary(group_id: int, dropped: list[dict[str, Any]], *,
         group_id, scene_type=scene_type, session_id=session_id,
     )
     lines = [old] if old else []
-    for m in dropped:
+    for m in sorted(dropped, key=lambda x: int(x.get("id") or 0)):
         who = m.get("nick") or ("助手" if m["role"] == "assistant" else "某人")
         text = (m["content"] or "").replace("\n", " ")[:60]
         lines.append(f"{who}: {text}")
@@ -107,7 +106,7 @@ def _append_summary(group_id: int, dropped: list[dict[str, Any]], *,
     if len(summary) > 1500:
         summary = summary[-1500:]
     store.set_summary(
-        group_id, max(upto_id, dropped[-1]["id"]), summary,
+        group_id, max([upto_id] + [int(m.get("id") or 0) for m in dropped]), summary,
         scene_type=scene_type, session_id=session_id,
     )
 

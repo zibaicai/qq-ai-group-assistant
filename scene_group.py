@@ -19,6 +19,7 @@ import feature_api
 import host_client
 import identity
 import proactive
+from qq_text import clean_qq_placeholders
 import roster
 import safety
 import scene_context
@@ -101,11 +102,11 @@ def _content_with_assets(row: dict[str, Any], counts: dict[str, int] | None) -> 
     placeholder = _placeholder_from_counts(dict(counts or {}))
     if placeholder and placeholder not in content:
         content = f"{content} {placeholder}".strip()
-    return content
+    return clean_qq_placeholders(content)
 
 
 def _excerpt(text: str, limit: int = 140) -> str:
-    value = re.sub(r"\s+", " ", str(text or "")).strip()
+    value = clean_qq_placeholders(text)
     return value if len(value) <= limit else value[:limit] + "…"
 
 
@@ -229,8 +230,29 @@ def _is_self_contained_message(text: str) -> bool:
     return len(_compact_text(text)) >= min_chars
 
 
+_TOPIC_RECAP_PATTERNS = (
+    re.compile(r"(?:上面的?|上面那些?|前面的?|刚才的?|刚刚的?|之前的?).{0,8}(?:讨论|话题|聊天|对话|发言)"),
+    re.compile(r"(?:整个|整段|这段|全部).{0,3}(?:话题|讨论|聊天|对话|内容)"),
+    re.compile(r"(?:总结|概括|复盘|回顾|梳理)(?:一下)?.{0,12}"
+               r"(?:上面|前面|刚才|刚刚|大家|群里|整个|全部|这段|讨论|话题|聊天|对话)"),
+    re.compile(r"(?:大家|你们|群里).{0,6}(?:刚才|刚刚|前面|之前|都|在).{0,6}"
+               r"(?:聊了?(?:什么|啥)|说了?(?:什么|啥)|讨论(?:了)?(?:什么|啥)|在聊(?:什么|啥))"),
+    re.compile(r"(?:能|可以|有)看到.{0,8}(?:上面|刚才|前面|之前).{0,8}(?:讨论|聊天|话题)"),
+    re.compile(r"(?:上面|刚才|前面).{0,8}(?:聊了?(?:什么|啥)|说了?(?:什么|啥)|讲了?(?:什么|啥))"),
+)
+
+
+def _is_topic_recap_request(text: str) -> bool:
+    """Whether the speaker explicitly asks to recap the recent group topic."""
+    value = _compact_text(text)
+    return bool(value and any(p.search(value) for p in _TOPIC_RECAP_PATTERNS))
+
+
 def _context_window_mode(text: str, *, has_quote: bool = False) -> str:
-    """Classify a trigger into pointer / self_contained / normal context window."""
+    """Classify a trigger into topic_recap / pointer / self_contained / normal."""
+    if (bool(getattr(config, "GROUP_AMBIENT_TOPIC_ENABLED", True))
+            and _is_topic_recap_request(text)):
+        return "topic_recap"
     if bool(getattr(config, "GROUP_AMBIENT_POINTER_ENABLED", True)) and (
         _is_pointer_message(text) or has_quote
     ):
@@ -328,6 +350,7 @@ def _proactive_turn(group_id: int, reason: str) -> None:
 def _group_pre_context(group_id: int, *, before_id: int = 0, session_id: str = "",
                        now: float | None = None, pointer: bool = False,
                        self_contained: bool = False,
+                       topic_recap: bool = False,
                        exclude_source_ids: list[int] | None = None,
                        **_kw) -> scene_context.ContextSelection:
     if not bool(getattr(config, "GROUP_AMBIENT_ENABLED", False)) or int(before_id or 0) <= 0:
@@ -335,12 +358,21 @@ def _group_pre_context(group_id: int, *, before_id: int = 0, session_id: str = "
             scene_type="group", scene_id=str(group_id), session_id=session_id, ok=False,
         )
     stamp = time.time() if now is None else float(now)
-    pointer_on = bool(pointer and getattr(config, "GROUP_AMBIENT_POINTER_ENABLED", True))
+    topic_on = bool(topic_recap and getattr(config, "GROUP_AMBIENT_TOPIC_ENABLED", True))
+    pointer_on = bool(
+        pointer and not topic_on
+        and getattr(config, "GROUP_AMBIENT_POINTER_ENABLED", True)
+    )
     self_on = bool(
-        self_contained and not pointer_on
+        self_contained and not topic_on and not pointer_on
         and getattr(config, "GROUP_AMBIENT_SELF_CONTAINED_ENABLED", True)
     )
-    if pointer_on:
+    if topic_on:
+        window_mode = "topic_recap"
+        limit = max(1, int(getattr(config, "GROUP_AMBIENT_TOPIC_MAX_MESSAGES", 150)))
+        max_age = max(0, int(getattr(config, "GROUP_AMBIENT_TOPIC_MAX_AGE_SEC", 3600)))
+        budget = max(200, int(getattr(config, "GROUP_AMBIENT_TOPIC_CHAR_BUDGET", 8000)))
+    elif pointer_on:
         window_mode = "pointer"
         limit = max(1, int(getattr(config, "GROUP_AMBIENT_POINTER_MAX_MESSAGES", 30)))
         max_age = max(0, int(getattr(config, "GROUP_AMBIENT_POINTER_MAX_AGE_SEC", 1800)))
@@ -358,8 +390,9 @@ def _group_pre_context(group_id: int, *, before_id: int = 0, session_id: str = "
     cursor = store.scene_context_store.get_cursor("group", int(group_id), session_id)
     cutoff = stamp - max_age
     scan_limit = min(300, max(limit * 3, limit + 30))
+    query_after_id = 0 if topic_on else cursor
     rows_desc = store.group_log_store.context_rows(
-        int(group_id), before_id=int(before_id), after_id=cursor, limit=scan_limit,
+        int(group_id), before_id=int(before_id), after_id=query_after_id, limit=scan_limit,
     )
     candidates = len(rows_desc)
     used_ids = store.used_source_log_ids(int(group_id), limit=400, scene_type="group")
@@ -385,8 +418,10 @@ def _group_pre_context(group_id: int, *, before_id: int = 0, session_id: str = "
     if dropped_limit:
         kept = kept[-limit:]
     _decorate_context_rows(int(group_id), kept)
+    coverage_incomplete = bool(dropped_time or dropped_limit or candidates >= scan_limit)
     result = scene_context.format_background_selection(
         kept, label="最近群聊背景", budget=budget,
+        coverage_incomplete=coverage_incomplete,
     )
     reasons: list[str] = []
     if dropped_time:
@@ -401,7 +436,10 @@ def _group_pre_context(group_id: int, *, before_id: int = 0, session_id: str = "
     result.diagnostics.update({
         "scene_type": "group",
         "cursor": cursor,
+        "after_id": query_after_id,
+        "cursor_ignored": bool(topic_on and cursor),
         "window_mode": window_mode,
+        "topic_recap": topic_on,
         "pointer": pointer_on,
         "candidates": candidates,
         "limit": limit,
@@ -472,6 +510,7 @@ def flush(group_id: int) -> None:
                     "group", int(group_id), before_id=max(trigger_ids), now=time.time(),
                     pointer=(window_mode == "pointer"),
                     self_contained=(window_mode == "self_contained"),
+                    topic_recap=(window_mode == "topic_recap"),
                     exclude_source_ids=trigger_ids,
                 )
                 ambient_context = selection.text
