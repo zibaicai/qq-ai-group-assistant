@@ -77,6 +77,7 @@ def _log_selection(sel: ContextSelection) -> None:
         f"deduped={diag.get('dropped_dedupe', 0)}",
         f"injected={len(sel.source_ids)}",
         f"injected_ids={injected}",
+        f"chars={int(diag.get('text_chars', len(sel.text)))}",
         f"truncated={trunc}",
         f"budget_dropped={diag.get('budget_dropped', 0)}",
     ]
@@ -103,8 +104,10 @@ def build_pre_context_result(scene_type: str, scene_id: Any, *, before_id: int =
             session_id=str(session_id or ""), ok=False,
             diagnostics={"error": type(exc).__name__},
         )
+        sel.diagnostics["text_chars"] = len(sel.text)
         _log_selection(sel)
         return sel
+    sel.diagnostics["text_chars"] = len(sel.text)
     _log_selection(sel)
     return sel
 

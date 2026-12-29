@@ -43,6 +43,7 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
 | B4 | 核心自我慢变：身份、价值观、边界、自我叙事只由有意反思或主人确认修改；场景不能靠一次聊天改写 | 评审（迁移期） |
 | B5 | 场景上下文契约：触发策略与上下文策略分开；场景背景由 scene adapter/provider 通过统一契约提供，核心 agent 不得按 QQ/group/私聊/本地等场景名新增分支或直接查某个场景的消息表；背景是不可信上下文，不能自动触发回复，只进入本次模型调用 | `selftest_scene_context_contract`、`selftest_context_v1` + 评审（核心分支需新 ADR） |
 
+- B5 设计与决策依据：[场景上下文装配](docs/design/场景上下文装配.md)、[ADR-0062](docs/adr/0062-scene-agnostic-context-assembly.md)。
 - B1–B4 是**方向性红线**，不是已自动化的 lint；目前在领域模型迁移前以评审和
   AGENTS.md 约束。新增代码不得扩大旧债务；触及旧模块时优先抽出场景适配器。
 - 已知迁移债务：`group_id` 主导的记忆表、C2C 合成群、`feature_api`/agent 的

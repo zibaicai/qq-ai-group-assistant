@@ -1,6 +1,8 @@
 """聊天上下文 V1 升级：水位、去重、引用/附件、指针门控与诊断。"""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import time
 from types import SimpleNamespace
@@ -69,15 +71,20 @@ def main() -> None:
         old_id = _add(888_301, 1, "甲", "更早的指代对象", now=now - 1200)
         recent_id = _add(888_301, 2, "乙", "刚才消息", now=now - 60)
         trig_id = _add(888_301, 3, "乙", "@小蓝鱼 这个呢", now=now - 1)
-        normal = scene_context.build_pre_context_result(
-            "group", 888_301, before_id=trig_id, now=now, pointer=False,
-        )
-        widened = scene_context.build_pre_context_result(
-            "group", 888_301, before_id=trig_id, now=now, pointer=True,
-        )
+        logged = io.StringIO()
+        with contextlib.redirect_stdout(logged):
+            normal = scene_context.build_pre_context_result(
+                "group", 888_301, before_id=trig_id, now=now, pointer=False,
+            )
+            widened = scene_context.build_pre_context_result(
+                "group", 888_301, before_id=trig_id, now=now, pointer=True,
+            )
         assert "刚才消息" in normal.text and "更早的指代对象" not in normal.text, normal.text
         assert "更早的指代对象" in widened.text and old_id in widened.source_ids, widened
         assert recent_id and recent_id in widened.source_ids
+        assert normal.diagnostics.get("text_chars") == len(normal.text), normal.diagnostics
+        assert widened.diagnostics.get("text_chars") == len(widened.text), widened.diagnostics
+        assert f"chars={len(widened.text)}" in logged.getvalue(), logged.getvalue()
         assert "pointer" not in widened.diagnostics.get("truncated_by", [])
         tight = scene_context.format_background_selection(
             [{"id": 1, "nick": "甲", "created": now, "content": "很长的旧消息" * 30},

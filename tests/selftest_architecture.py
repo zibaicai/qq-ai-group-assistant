@@ -55,6 +55,8 @@ def main() -> None:
         assert f"| B{i} |" in arch, f"ARCHITECTURE.md 缺少主体边界 B{i}"
     assert "| B5 |" in arch, "ARCHITECTURE.md 缺少主体边界 B5"
     assert "| D1 |" in arch, "ARCHITECTURE.md 缺少文档契约 D1"
+    assert "docs/design/场景上下文装配.md" in arch, "B5 缺少设计文档链接"
+    assert "docs/adr/0062-scene-agnostic-context-assembly.md" in arch, "B5 缺少 ADR 链接"
     for rel in ("AGENTS.md", "docs/adr/README.md", "docs/design/README.md",
                 "docs/adr/0063-document-layering.md",
                 "docs/adr/0064-local-task-isolation-capability-declaration.md",
