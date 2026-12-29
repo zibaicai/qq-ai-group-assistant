@@ -4,16 +4,18 @@ from __future__ import annotations
 import config
 import agent
 import store
+import time
 
 AID = "selftest-summary-scope"
 HOST_GID = -990_888_410
 GROUP_GID = 888_410
 LEGACY_GID = 888_411
+RETENTION_GID = 888_412
 
 
 def _clean() -> None:
     with store._LOCK, store._CONN:
-        for gid in (HOST_GID, GROUP_GID, LEGACY_GID):
+        for gid in (HOST_GID, GROUP_GID, LEGACY_GID, RETENTION_GID):
             for table in ("messages", "summaries"):
                 store._CONN.execute(
                     f"DELETE FROM {table} WHERE assistant_id=? AND group_id=?",
@@ -140,6 +142,31 @@ def main() -> None:
         assert _summary_of_scope(HOST_GID, "local", "sess-B") == (0, "")
         assert "GROUP_SUMMARY_MARKER" in _summary_of_scope(GROUP_GID, "group", "")[1]
         print("  session 删除只清本 session 摘要；delete_all 清所有本地摘要，不动群摘要 OK")
+
+        print("== 6. 过期清理同步移除受影响本地摘要，未过期 session 保留 ==")
+        now = time.time()
+        old_msg = store.add_message(
+            RETENTION_GID, 1, "我", "user", "RET_OLD_MESSAGE",
+            scene_type="local", session_id="ret-old", assistant_id=AID,
+        )
+        store.add_message(
+            RETENTION_GID, 1, "我", "user", "RET_NEW_MESSAGE",
+            scene_type="local", session_id="ret-new", assistant_id=AID,
+        )
+        with store._LOCK, store._CONN:
+            store._CONN.execute(
+                "UPDATE messages SET created=? WHERE id=?", (now - 100 * 86400, old_msg),
+            )
+        store.set_summary(RETENTION_GID, 1, "RET_OLD_SUMMARY", assistant_id=AID,
+                          scene_type="local", session_id="ret-old")
+        store.set_summary(RETENTION_GID, 2, "RET_NEW_SUMMARY", assistant_id=AID,
+                          scene_type="local", session_id="ret-new")
+        removed = store.cleanup_local(now=now, assistant_id=AID)
+        assert removed >= 1, removed
+        assert _summary_of_scope(RETENTION_GID, "local", "ret-old") == (0, "")
+        assert _summary_of_scope(RETENTION_GID, "local", "ret-new")[1] == "RET_NEW_SUMMARY"
+        assert "GROUP_SUMMARY_MARKER" in _summary_of_scope(GROUP_GID, "group", "")[1]
+        print("  过期消息清理会移除对应 session 摘要；未过期与群摘要保留 OK")
     finally:
         _clean()
         config.ASSISTANT_ID = old_aid

@@ -72,6 +72,7 @@ def _log_selection(sel: ContextSelection) -> None:
         f"scene={sel.scene_type or '?'}",
         f"scene_id={sel.scene_id or '?'}",
         f"cursor={diag.get('cursor', 0)}",
+        f"mode={diag.get('window_mode', '-')}",
         f"pointer={int(bool(diag.get('pointer')))}",
         f"candidates={diag.get('candidates', 0)}",
         f"deduped={diag.get('dropped_dedupe', 0)}",

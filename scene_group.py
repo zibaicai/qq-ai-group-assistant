@@ -200,9 +200,13 @@ _POINTER_HINTS = re.compile(
 )
 
 
+def _compact_text(text: str) -> str:
+    return re.sub(r"[\W_]+", "", str(text or ""))
+
+
 def _is_pointer_message(text: str) -> bool:
     """Short @/deictic turns may need a wider pre-trigger window."""
-    compact = re.sub(r"[\W_]+", "", str(text or ""))
+    compact = _compact_text(text)
     if not compact:
         return True
     names = [bot.get("nick"), bot.get("uin")]
@@ -217,6 +221,24 @@ def _is_pointer_message(text: str) -> bool:
     if core in _POINTER_EXACT:
         return True
     return len(core) <= 18 and bool(_POINTER_HINTS.search(core))
+
+
+def _is_self_contained_message(text: str) -> bool:
+    """A complete, non-deictic message can use a smaller background window."""
+    min_chars = max(1, int(getattr(config, "GROUP_AMBIENT_SELF_CONTAINED_MIN_CHARS", 20)))
+    return len(_compact_text(text)) >= min_chars
+
+
+def _context_window_mode(text: str, *, has_quote: bool = False) -> str:
+    """Classify a trigger into pointer / self_contained / normal context window."""
+    if bool(getattr(config, "GROUP_AMBIENT_POINTER_ENABLED", True)) and (
+        _is_pointer_message(text) or has_quote
+    ):
+        return "pointer"
+    if (bool(getattr(config, "GROUP_AMBIENT_SELF_CONTAINED_ENABLED", True))
+            and _is_self_contained_message(text)):
+        return "self_contained"
+    return "normal"
 
 
 def _response_message_id(resp: Any) -> str:
@@ -305,6 +327,7 @@ def _proactive_turn(group_id: int, reason: str) -> None:
 
 def _group_pre_context(group_id: int, *, before_id: int = 0, session_id: str = "",
                        now: float | None = None, pointer: bool = False,
+                       self_contained: bool = False,
                        exclude_source_ids: list[int] | None = None,
                        **_kw) -> scene_context.ContextSelection:
     if not bool(getattr(config, "GROUP_AMBIENT_ENABLED", False)) or int(before_id or 0) <= 0:
@@ -312,12 +335,23 @@ def _group_pre_context(group_id: int, *, before_id: int = 0, session_id: str = "
             scene_type="group", scene_id=str(group_id), session_id=session_id, ok=False,
         )
     stamp = time.time() if now is None else float(now)
-    want_pointer = bool(pointer and getattr(config, "GROUP_AMBIENT_POINTER_ENABLED", True))
-    if want_pointer:
+    pointer_on = bool(pointer and getattr(config, "GROUP_AMBIENT_POINTER_ENABLED", True))
+    self_on = bool(
+        self_contained and not pointer_on
+        and getattr(config, "GROUP_AMBIENT_SELF_CONTAINED_ENABLED", True)
+    )
+    if pointer_on:
+        window_mode = "pointer"
         limit = max(1, int(getattr(config, "GROUP_AMBIENT_POINTER_MAX_MESSAGES", 30)))
         max_age = max(0, int(getattr(config, "GROUP_AMBIENT_POINTER_MAX_AGE_SEC", 1800)))
         budget = max(200, int(getattr(config, "GROUP_AMBIENT_POINTER_CHAR_BUDGET", 3200)))
+    elif self_on:
+        window_mode = "self_contained"
+        limit = max(1, int(getattr(config, "GROUP_AMBIENT_SELF_CONTAINED_MAX_MESSAGES", 6)))
+        max_age = max(0, int(getattr(config, "GROUP_AMBIENT_SELF_CONTAINED_MAX_AGE_SEC", 180)))
+        budget = max(200, int(getattr(config, "GROUP_AMBIENT_SELF_CONTAINED_CHAR_BUDGET", 800)))
     else:
+        window_mode = "normal"
         limit = max(1, int(getattr(config, "GROUP_AMBIENT_MAX_MESSAGES", 15)))
         max_age = max(0, int(getattr(config, "GROUP_AMBIENT_MAX_AGE_SEC", 600)))
         budget = max(200, int(getattr(config, "GROUP_AMBIENT_CHAR_BUDGET", 2000)))
@@ -367,7 +401,8 @@ def _group_pre_context(group_id: int, *, before_id: int = 0, session_id: str = "
     result.diagnostics.update({
         "scene_type": "group",
         "cursor": cursor,
-        "pointer": want_pointer,
+        "window_mode": window_mode,
+        "pointer": pointer_on,
         "candidates": candidates,
         "limit": limit,
         "max_age_sec": max_age,
@@ -428,17 +463,16 @@ def flush(group_id: int) -> None:
             images = list(last_images or [])
         images = images[:3]
         quote_context = _trigger_quote_context(int(group_id), trigger_ids) if trigger_ids else ""
-        pointer = bool(
-            getattr(config, "GROUP_AMBIENT_POINTER_ENABLED", True)
-            and (_is_pointer_message(last_text) or bool(quote_context))
-        )
+        window_mode = _context_window_mode(last_text, has_quote=bool(quote_context))
         selection = scene_context.ContextSelection(ok=False)
         ambient_context = ""
         if trigger_ids:
             try:
                 selection = scene_context.build_pre_context_result(
                     "group", int(group_id), before_id=max(trigger_ids), now=time.time(),
-                    pointer=pointer, exclude_source_ids=trigger_ids,
+                    pointer=(window_mode == "pointer"),
+                    self_contained=(window_mode == "self_contained"),
+                    exclude_source_ids=trigger_ids,
                 )
                 ambient_context = selection.text
             except Exception:  # noqa: BLE001

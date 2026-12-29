@@ -180,15 +180,87 @@ def stats(group_id: int, assistant_id: str | None = None) -> dict[str, int]:
 
 def cleanup_local(now: float | None = None,
                   assistant_id: str | None = None) -> int:
-    """Delete local-scene messages older than LOCAL_MESSAGE_RETENTION_DAYS."""
+    """Delete local-scene messages older than retention, plus affected summaries."""
     stamp = time.time() if now is None else float(now)
     cutoff = stamp - float(getattr(config, "LOCAL_MESSAGE_RETENTION_DAYS", 90)) * 86400
+    aid = _aid(assistant_id)
     with _LOCK, _CONN:
+        affected_sessions = [str(r["session_id"] or "") for r in _CONN.execute(
+            "SELECT DISTINCT session_id FROM messages WHERE assistant_id=?"
+            " AND scene_type='local' AND created<?", (aid, cutoff),
+        ).fetchall()]
         cur = _CONN.execute(
             "DELETE FROM messages WHERE assistant_id=? AND scene_type='local' AND created<?",
-            (_aid(assistant_id), cutoff),
+            (aid, cutoff),
         )
+        if affected_sessions:
+            marks = ",".join("?" for _ in affected_sessions)
+            _CONN.execute(
+                "DELETE FROM summaries WHERE assistant_id=? AND scene_type='local'"
+                f" AND session_id IN ({marks})",
+                [aid] + affected_sessions,
+            )
     return int(cur.rowcount or 0)
+
+
+def backfill_group_source_log_ids(*, assistant_id: str | None = None,
+                                  tolerance_sec: float = 15.0) -> int:
+    """Conservatively map legacy single-trigger group messages to one group_log id.
+
+    Only exact content/user matches within the tolerance and with exactly one
+    candidate are updated; ambiguous/merged/attachment messages are left alone.
+    """
+    where = ["scene_type='group'", "role='user'", "assistant_id IS NOT NULL"]
+    params: list[Any] = []
+    if assistant_id is not None:
+        where.append("assistant_id=?")
+        params.append(_aid(assistant_id))
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT id,assistant_id,group_id,user_id,content,created FROM messages"
+            " WHERE " + " AND ".join(where)
+            + " AND (source_log_ids IS NULL OR source_log_ids IN ('', '[]'))",
+            params,
+        ).fetchall()
+    updated = 0
+    tolerance = max(0.0, float(tolerance_sec))
+    with _LOCK, _CONN:
+        for row in rows:
+            cand = _CONN.execute(
+                "SELECT id FROM group_log WHERE assistant_id=? AND group_id=?"
+                " AND user_id=? AND role='user' AND content=?"
+                " AND created>=? AND created<=? ORDER BY id DESC LIMIT 2",
+                (row["assistant_id"], row["group_id"], row["user_id"], row["content"],
+                 float(row["created"]) - tolerance, float(row["created"]) + tolerance),
+            ).fetchall()
+            if len(cand) != 1:
+                continue
+            cur = _CONN.execute(
+                "UPDATE messages SET source_log_ids=? WHERE id=?"
+                " AND (source_log_ids IS NULL OR source_log_ids IN ('', '[]'))",
+                (_source_ids_json([int(cand[0]["id"])]), int(row["id"])),
+            )
+            if cur.rowcount:
+                updated += 1
+    return updated
+
+
+def ensure_group_source_log_ids_backfilled() -> int:
+    """Run the legacy source-id backfill once per database (idempotent marker)."""
+    marker = "message_source_log_ids_backfill_v1"
+    with _LOCK:
+        done = _CONN.execute(
+            "SELECT 1 FROM schema_migrations WHERE name=?", (marker,)
+        ).fetchone()
+    if done:
+        return 0
+    updated = backfill_group_source_log_ids()
+    with _LOCK, _CONN:
+        _CONN.execute(
+            "INSERT OR IGNORE INTO schema_migrations(name,applied) VALUES (?,?)",
+            (marker, time.time()),
+        )
+    return updated
 
 
 def delete_local(*, session_id: str = "", date: str = "", delete_all: bool = False,

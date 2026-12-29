@@ -516,9 +516,9 @@ def learning_curiosity_feedback(args: dict[str, Any], ctx: ToolContext) -> str:
 
 @tool(
     name="learning_digest",
-    description="仅主人私聊可用：查看最近 7 天的学习成长摘要（新建/状态、反馈、技能状态）。",
+    description="仅主人私聊可用：查看最近 7 天的学习成长摘要（新建/状态、反馈、技能状态、研究结果与关闭试用计数）。",
     parameters={"type": "object", "properties": {}},
-    timeout=5, max_chars=1200, scope=("private",),
+    timeout=5, max_chars=1600, scope=("private",),
 )
 def learning_digest(args: dict[str, Any], ctx: ToolContext) -> str:
     if not _owner(ctx):
@@ -530,11 +530,15 @@ def learning_digest(args: dict[str, Any], ctx: ToolContext) -> str:
     inj = "，".join(f"{k}:{v}" for k, v in sorted(d.get("injections_7d", {}).items())) or "暂无"
     skr = "，".join(f"{k}:{v}" for k, v in sorted(d.get("skill_runs_7d", {}).items())) or "暂无"
     rev = "，".join(f"{k}:{v}" for k, v in sorted(d.get("conflict_reviews_7d", {}).items())) or "暂无"
+    rr = "，".join(f"{k}:{v}" for k, v in sorted(d.get("research_finished_7d", {}).items())) or "暂无"
+    tc = "，".join(f"{k}:{v}" for k, v in sorted(d.get("trials_closed_7d", {}).items())) or "暂无"
     return (f"【学习成长周摘要】\n近 7 天新建笔记：{d['new_notes_7d']}\n"
             f"当前状态：{st}\n近 7 天反馈：{fb}\n技能状态：{sk}\n"
             f"近 7 天曝光：{inj}\n近 7 天技能结果：{skr}\n近 7 天矛盾复审：{rev}\n"
             f"好奇提示：{d.get('curiosity_prompts_7d', 0)}；"
             f"技能轨迹再提炼：{d.get('skills_refined_7d', 0)}；任务建议：{d.get('task_suggestions_7d', 0)}\n"
+            f"近 7 天研究票据结果：{rr}；研究步骤错误：{d.get('research_run_errors_7d', 0)}；"
+            f"关闭试用：{tc}\n"
             "默认不推送，主人可随时用工具或 host 只读接口查看。")
 
 
@@ -618,9 +622,16 @@ def learning_conflict_reviews(args: dict[str, Any], ctx: ToolContext) -> str:
     description=(
         "仅主人私聊可用：从一条 candidate interest 好奇笔记创建受控研究票据（issued）。"
         "需要主人再 learning_research_approve 才会执行；第一版逐张票据批准。"
+        "同一笔记最近已有结束票据时先冷却，force=true 可重新开票。"
     ),
-    parameters={"type": "object", "properties": {"note_id": {"type": "integer"}},
-                "required": ["note_id"]},
+    parameters={
+        "type": "object",
+        "properties": {
+            "note_id": {"type": "integer"},
+            "force": {"type": "boolean", "description": "跳过重复研究冷却（仅主人显式确认）"},
+        },
+        "required": ["note_id"],
+    },
     timeout=5, max_chars=500, scope=("private",),
 )
 def learning_research_request(args: dict[str, Any], ctx: ToolContext) -> str:
@@ -632,7 +643,14 @@ def learning_research_request(args: dict[str, Any], ctx: ToolContext) -> str:
         nid = int(args.get("note_id"))
     except (TypeError, ValueError):
         return "笔记编号不对。"
-    tid = store.learning_store.create_research_ticket(nid)
+    force = bool(args.get("force"))
+    if not force:
+        recent = store.learning_store.research_repeat_cooldown(nid)
+        if recent is not None:
+            cooldown = max(0, int(getattr(config, "LEARNING_RESEARCH_REPEAT_COOLDOWN_SEC", 604800)))
+            return (f"同一好奇笔记最近已有结束票据 #{recent.get('id')}（{recent.get('status')}），"
+                    f"当前 {cooldown} 秒冷却中；确需重新研究请带 force=true。")
+    tid = store.learning_store.create_research_ticket(nid, force=force)
     if tid is None:
         return "只能从 candidate interest 好奇笔记开票，且该笔记不能已有未完成票据。"
     return f"已创建研究票据 #{tid}（issued）；确认后用 learning_research_approve({tid}) 批准。"

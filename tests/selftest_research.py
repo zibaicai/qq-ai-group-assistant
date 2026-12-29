@@ -28,7 +28,7 @@ def main() -> None:
     keys = ("LEARNING_RESEARCH_ENABLED", "LEARNING_RESEARCH_MAX_PER_DAY",
             "LEARNING_RESEARCH_MAX_QUERIES", "LEARNING_RESEARCH_MAX_FETCH",
             "LEARNING_RESEARCH_MAX_CHARS", "LEARNING_DREAM_MAX_PER_DAY",
-            "LEARNING_ENABLED")
+            "LEARNING_RESEARCH_REPEAT_COOLDOWN_SEC", "LEARNING_ENABLED")
     old_cfg = {k: getattr(config, k) for k in keys}
     store.learning_store.ASSISTANT_ID = AID
     _clean()
@@ -42,6 +42,7 @@ def main() -> None:
         config.LEARNING_RESEARCH_MAX_QUERIES = 3
         config.LEARNING_RESEARCH_MAX_FETCH = 1
         config.LEARNING_RESEARCH_MAX_CHARS = 20000
+        config.LEARNING_RESEARCH_REPEAT_COOLDOWN_SEC = 604800
         config.LEARNING_DREAM_MAX_PER_DAY = 6
         owner = SimpleNamespace(is_owner=True, user_id=1, group_id=888_266)
         note = store.learning_store.add_note(
@@ -97,6 +98,26 @@ def main() -> None:
         assert store.learning_store.count_runs_by_trigger("research", 0) >= 1
         assert store.learning_store.count_runs_since(0) >= 1
         assert "done" in learning_tool.learning_research_tickets.handler({}, owner)
+        repeated = learning_tool.learning_research_request.handler({"note_id": note}, owner)
+        assert "冷却" in repeated, repeated
+        assert store.learning_store.create_research_ticket(note) is None
+        forced = learning_tool.learning_research_request.handler(
+            {"note_id": note, "force": True}, owner,
+        )
+        assert "issued" in forced, forced
+        forced_tickets = store.learning_store.list_research_tickets(limit=3)
+        assert forced_tickets[0]["note_id"] == note and forced_tickets[0]["id"] != tid
+        cancelled_forced = learning_tool.learning_research_cancel.handler(
+            {"ticket_id": int(forced_tickets[0]["id"])}, owner,
+        )
+        assert "取消" in cancelled_forced, cancelled_forced
+
+        digest = store.learning_store.weekly_digest(now=NOW + 20)
+        assert digest["research_finished_7d"].get("done", 0) >= 1, digest
+        assert digest["research_run_errors_7d"] == 0, digest
+        assert "trials_closed_7d" in digest
+        digest_text = learning_tool.learning_digest.handler({}, owner)
+        assert "研究票据结果" in digest_text and "关闭试用" in digest_text, digest_text
 
         # Daily ticket cap: a second approved ticket cannot run on the same day.
         note2 = store.learning_store.add_note(

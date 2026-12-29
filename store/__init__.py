@@ -8,7 +8,8 @@ from __future__ import annotations
 from store.db import _CONN, _LOCK, DATA_DIR
 from store.messages import (add_message, recent_messages, messages_after, search_messages, stats,
                             cleanup_local, delete_local, set_message_source_log_ids,
-                            used_source_log_ids)
+                            used_source_log_ids, backfill_group_source_log_ids,
+                            ensure_group_source_log_ids_backfilled)
 from store import messages as messages_store
 from store.memory import (add_fact, list_facts, facts_for, get_summary, set_summary,
                            facts_as_of, fact_timeline, forget, fact_stats,
@@ -53,6 +54,7 @@ __all__ = [
     "add_message", "recent_messages", "messages_after", "search_messages", "stats",
     "cleanup_local", "delete_local", "messages_store",
     "set_message_source_log_ids", "used_source_log_ids",
+    "backfill_group_source_log_ids",
     "add_fact", "list_facts", "facts_for", "get_summary", "set_summary",
     "facts_as_of", "fact_timeline", "forget", "fact_stats",
     "core_add", "core_list", "core_remove", "core_stats",
@@ -86,3 +88,9 @@ __all__ = [
     "recent_speakers", "set_in_group", "normalize_name",
     "_CONN", "_LOCK", "DATA_DIR",
 ]
+
+# One-time, conservative backfill for group messages written before source_log_ids.
+try:
+    ensure_group_source_log_ids_backfilled()
+except Exception as _exc:  # noqa: BLE001
+    print(f"[messages] source_log_id backfill skipped: {type(_exc).__name__}", flush=True)

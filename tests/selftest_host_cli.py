@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import time
 import urllib.request
+from pathlib import Path
 
 import agent
 import config
 import host_cli
+import host_client
 import host_service
 
 
@@ -62,6 +65,37 @@ def main() -> None:
         item = next(x for x in data["items"] if x["adapter_id"] == host_cli.ADAPTER_ID)
         assert item["calls"] == 1, item
         print("  /chat 调用、本机主人身份、calls=1 OK")
+
+        print("== 3. 显式会话名与跨进程继续 ==")
+        old_data = config.DATA_DIR
+        old_post = host_client._post_json
+        try:
+            with tempfile.TemporaryDirectory(prefix="xiaolanyu-cli-session-") as td:
+                config.DATA_DIR = Path(td)
+                named = host_cli.session_id_for_name("工作计划")
+                assert named.startswith("cli-") and host_cli.session_id_for_name("工作计划") == named
+                assert named != host_cli.session_id_for_name("另一个会话")
+                assert host_cli.resolve_session("工作计划") == named
+                fresh = host_cli.resolve_session()
+                assert fresh != named and len(fresh) == 32
+                first = host_cli.resolve_session(continue_last=True, remember=True)
+                assert first == host_cli._read_remembered_session()
+                assert host_cli.resolve_session(continue_last=True) == first
+                assert host_cli.resolve_session("工作计划", remember=True) == named
+                assert host_cli.resolve_session(continue_last=True) == named
+                captured: dict = {}
+
+                def fake_post(path, payload, timeout):
+                    captured.update(payload)
+                    return {"ok": True, "reply": "explicit-ok"}
+
+                host_client._post_json = fake_post
+                assert host_cli.chat("x", session_id="explicit-session") == "explicit-ok"
+                assert captured.get("session_id") == "explicit-session", captured
+        finally:
+            host_client._post_json = old_post
+            config.DATA_DIR = old_data
+        print("  --session 稳定哈希、--continue 记住上次、显式 session 透传 OK")
     finally:
         agent.run_agent = old_run
         host_service.stop_server()

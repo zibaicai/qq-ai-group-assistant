@@ -62,6 +62,7 @@ def main() -> None:
                 "docs/adr/0064-local-task-isolation-capability-declaration.md",
                 "docs/adr/0065-host-autonomy-safety-hardening.md",
                 "docs/design/专用主机自主模式-v1.md",
+                "docs/design/架构规则落地索引.md",
                 "docs/plan/当前任务队列.md",
                 "docs/adr/0005-private-chat-c2c.md", "docs/design/私聊-C2C-设计.md",
                 "docs/adr/0006-assistant-capability-scene-boundary.md",

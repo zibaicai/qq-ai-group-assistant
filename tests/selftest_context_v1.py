@@ -20,7 +20,9 @@ CONFIG_KEYS = (
     "GROUP_AMBIENT_ENABLED", "GROUP_AMBIENT_MAX_MESSAGES", "GROUP_AMBIENT_MAX_AGE_SEC",
     "GROUP_AMBIENT_CHAR_BUDGET", "GROUP_AMBIENT_POINTER_ENABLED",
     "GROUP_AMBIENT_POINTER_MAX_MESSAGES", "GROUP_AMBIENT_POINTER_MAX_AGE_SEC",
-    "GROUP_AMBIENT_POINTER_CHAR_BUDGET",
+    "GROUP_AMBIENT_POINTER_CHAR_BUDGET", "GROUP_AMBIENT_SELF_CONTAINED_ENABLED",
+    "GROUP_AMBIENT_SELF_CONTAINED_MIN_CHARS", "GROUP_AMBIENT_SELF_CONTAINED_MAX_MESSAGES",
+    "GROUP_AMBIENT_SELF_CONTAINED_MAX_AGE_SEC", "GROUP_AMBIENT_SELF_CONTAINED_CHAR_BUDGET",
 )
 
 
@@ -29,7 +31,7 @@ def _clean() -> None:
         for table in ("messages", "group_log", "message_assets"):
             store._CONN.execute(f"DELETE FROM {table} WHERE assistant_id=?", (AID,))
         store._CONN.execute("DELETE FROM scene_context_cursors WHERE assistant_id=?", (AID,))
-    for gid in (888_301, 888_302, 888_303, 888_304):
+    for gid in (888_301, 888_302, 888_303, 888_304, 888_306, 888_307):
         scene_group.pending.pop(gid, None)
         scene_group.locks.pop(gid, None)
 
@@ -60,6 +62,11 @@ def main() -> None:
         config.GROUP_AMBIENT_POINTER_MAX_MESSAGES = 30
         config.GROUP_AMBIENT_POINTER_MAX_AGE_SEC = 1800
         config.GROUP_AMBIENT_POINTER_CHAR_BUDGET = 3200
+        config.GROUP_AMBIENT_SELF_CONTAINED_ENABLED = True
+        config.GROUP_AMBIENT_SELF_CONTAINED_MIN_CHARS = 20
+        config.GROUP_AMBIENT_SELF_CONTAINED_MAX_MESSAGES = 2
+        config.GROUP_AMBIENT_SELF_CONTAINED_MAX_AGE_SEC = 300
+        config.GROUP_AMBIENT_SELF_CONTAINED_CHAR_BUDGET = 800
         now = time.time()
 
         print("== 1. 指针门控与扩展窗口 ==")
@@ -95,6 +102,30 @@ def main() -> None:
         assert tight.source_ids == [2], tight.source_ids
         assert "budget" in tight.diagnostics.get("truncated_by", []), tight.diagnostics
         print("  裸 @/短指代扩大窗口，普通短句不扩大 OK")
+
+        print("== 1b. 自包含长问题收窄窗口 ==")
+        long_text = "请详细说明 Python asyncio 的事件循环是如何调度任务的"
+        assert scene_group._context_window_mode(long_text) == "self_contained"
+        assert scene_group._context_window_mode("这个呢") == "pointer"
+        assert scene_group._context_window_mode("今天天气不错") == "normal"
+        old_self = _add(888_306, 1, "甲", "六分钟前的旧背景", now=now - 400)
+        mid_self = _add(888_306, 2, "乙", "最近背景一", now=now - 60)
+        mid_self2 = _add(888_306, 3, "丙", "最近背景二", now=now - 30)
+        long_trig = _add(888_306, 4, "乙", long_text, now=now - 1)
+        normal_sel = scene_context.build_pre_context_result(
+            "group", 888_306, before_id=long_trig, now=now,
+        )
+        self_sel = scene_context.build_pre_context_result(
+            "group", 888_306, before_id=long_trig, now=now, self_contained=True,
+        )
+        assert "六分钟前的旧背景" in normal_sel.text, normal_sel.text
+        assert "六分钟前的旧背景" not in self_sel.text, self_sel.text
+        assert "最近背景一" in self_sel.text and "最近背景二" in self_sel.text, self_sel.text
+        assert normal_sel.diagnostics.get("window_mode") == "normal", normal_sel.diagnostics
+        assert self_sel.diagnostics.get("window_mode") == "self_contained", self_sel.diagnostics
+        assert self_sel.diagnostics.get("limit") == 2, self_sel.diagnostics
+        assert old_self and mid_self and mid_self2
+        print("  自包含长问题用小窗口，短句保持普通窗口 OK")
 
         print("== 2. 和 messages 去重，触发批次不混入背景 ==")
         base_id = _add(888_302, 1, "甲", "没触发但需要看见", now=now - 50)
@@ -338,6 +369,34 @@ def main() -> None:
         finally:
             onebot_transport.onebot.api_call = old_call
         print("  OneBot 引用内容/昵称/图片占位 OK")
+
+        print("== 8. 旧 group messages 的 source_log_ids 保守回填 ==")
+        bt = time.time()
+        legacy_gl = _add(888_307, 7, "甲", "唯一旧触发回填标记", now=bt - 2)
+        legacy_msg = store.add_message(
+            888_307, 7, "甲", "user", "唯一旧触发回填标记",
+            scene_type="group", assistant_id=AID,
+        )
+        store.messages_store.backfill_group_source_log_ids(assistant_id=AID)
+        with store._LOCK:
+            row = store._CONN.execute(
+                "SELECT source_log_ids FROM messages WHERE id=?", (legacy_msg,),
+            ).fetchone()
+        assert json.loads(row["source_log_ids"]) == [legacy_gl], row["source_log_ids"]
+
+        _add(888_307, 8, "乙", "重复歧义回填标记", now=bt - 2)
+        _add(888_307, 8, "乙", "重复歧义回填标记", now=bt - 1)
+        ambiguous = store.add_message(
+            888_307, 8, "乙", "user", "重复歧义回填标记",
+            scene_type="group", assistant_id=AID,
+        )
+        store.messages_store.backfill_group_source_log_ids(assistant_id=AID)
+        with store._LOCK:
+            row = store._CONN.execute(
+                "SELECT source_log_ids FROM messages WHERE id=?", (ambiguous,),
+            ).fetchone()
+        assert json.loads(row["source_log_ids"]) == [], "有歧义时不应猜测来源"
+        print("  唯一匹配才回填 source_log_ids，歧义消息保持空 OK")
     finally:
         host_client.run_agent = old_run
         transport.current = old_transport_current

@@ -1430,6 +1430,21 @@ def weekly_digest(now: float | None = None) -> dict[str, Any]:
             "SELECT COUNT(*) c FROM learning_skills WHERE assistant_id=? AND suggested_at>=?",
             (ASSISTANT_ID, since),
         ).fetchone()["c"]
+        research_finished = _CONN.execute(
+            "SELECT status, COUNT(*) c FROM learning_research_tickets"
+            " WHERE assistant_id=? AND finished_at>=? GROUP BY status",
+            (ASSISTANT_ID, since),
+        ).fetchall()
+        research_run_errors = _CONN.execute(
+            "SELECT COUNT(*) c FROM learning_research_runs"
+            " WHERE assistant_id=? AND created>=? AND status!='ok'",
+            (ASSISTANT_ID, since),
+        ).fetchone()["c"]
+        trials_closed = _CONN.execute(
+            "SELECT state, COUNT(*) c FROM learning_trials"
+            " WHERE assistant_id=? AND closed_at>=? GROUP BY state",
+            (ASSISTANT_ID, since),
+        ).fetchall()
     return {
         "since": since, "new_notes_7d": int(new),
         "statuses": {str(r["status"]): int(r["c"]) for r in statuses},
@@ -1442,6 +1457,9 @@ def weekly_digest(now: float | None = None) -> dict[str, Any]:
         "curiosity_prompts_7d": int(curiosity_prompts or 0),
         "skills_refined_7d": int(skills_refined or 0),
         "task_suggestions_7d": int(task_suggestions or 0),
+        "research_finished_7d": {str(r["status"]): int(r["c"]) for r in research_finished},
+        "research_run_errors_7d": int(research_run_errors or 0),
+        "trials_closed_7d": {str(r["state"]): int(r["c"]) for r in trials_closed},
     }
 
 
@@ -1532,8 +1550,25 @@ def summary(now: float | None = None) -> dict[str, Any]:
 
 # ---------- controlled curiosity research tickets ----------
 
+def research_repeat_cooldown(note_id: int, *, now: float | None = None) -> dict[str, Any] | None:
+    """Most recent finished ticket for a note still inside the repeat cooldown."""
+    cooldown = max(0, int(getattr(config, "LEARNING_RESEARCH_REPEAT_COOLDOWN_SEC", 604800)))
+    if cooldown <= 0:
+        return None
+    stamp = _now(now)
+    with _LOCK:
+        row = _CONN.execute(
+            "SELECT * FROM learning_research_tickets WHERE assistant_id=? AND note_id=?"
+            " AND finished_at IS NOT NULL AND finished_at>=?"
+            " AND status IN ('done','failed','cancelled')"
+            " ORDER BY finished_at DESC, id DESC LIMIT 1",
+            (ASSISTANT_ID, int(note_id), stamp - cooldown),
+        ).fetchone()
+    return dict(row) if row else None
+
+
 def create_research_ticket(note_id: int, question: str = "",
-                            now: float | None = None) -> int | None:
+                            now: float | None = None, *, force: bool = False) -> int | None:
     note = get_note(int(note_id))
     if not note or note.get("kind") != "interest" or note.get("status") != "candidate":
         return None
@@ -1545,6 +1580,8 @@ def create_research_ticket(note_id: int, question: str = "",
     if exists:
         return None
     stamp = _now(now)
+    if not force and research_repeat_cooldown(note_id, now=stamp) is not None:
+        return None
     q = str(question or "").strip()[:500] or str(note.get("text") or "").strip()[:500]
     with _LOCK, _CONN:
         cur = _CONN.execute(
