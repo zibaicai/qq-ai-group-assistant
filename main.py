@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import sys
 import atexit
+import json
 import threading
 import time
 import traceback
@@ -108,6 +109,95 @@ def log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
+def _shape_ext(ext: Any) -> dict[str, Any]:
+    keys: list[str] = []
+    prefix: dict[str, str] = {}
+    if isinstance(ext, dict):
+        items = [f"{k}={v}" for k, v in ext.items()]
+    elif isinstance(ext, list):
+        items = [x for x in ext if isinstance(x, str)]
+    else:
+        items = []
+    for item in items:
+        if "=" not in item:
+            continue
+        key, value = item.split("=", 1)
+        key = key.strip()
+        if key:
+            keys.append(key)
+        if key in ("msg_idx", "ref_msg_idx"):
+            prefix[key] = value.split("_", 1)[0][:12]
+    return {"keys": sorted(set(keys)), "ref_kinds": prefix}
+
+
+def _shape_elements(elements: Any, depth: int = 0) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    if not isinstance(elements, list) or depth > 3:
+        return out
+    for item in elements[:8]:
+        if not isinstance(item, dict):
+            continue
+        atts = item.get("attachments") or []
+        out.append({
+            "keys": sorted(str(k) for k in item.keys()),
+            "message_type": item.get("message_type"),
+            "content_len": len(str(item.get("content") or "")),
+            "has_id": bool(item.get("id") or item.get("message_id")),
+            "attachment_count": len(atts) if isinstance(atts, list) else 0,
+            "attachments": [
+                {
+                    "keys": sorted(str(k) for k in a.keys()),
+                    "content_type": str(a.get("content_type") or "")[:80],
+                    "has_url": bool(a.get("url")),
+                }
+                for a in (atts[:6] if isinstance(atts, list) else [])
+                if isinstance(a, dict)
+            ],
+            "nested_count": len(item.get("msg_elements") or [])
+            if isinstance(item.get("msg_elements"), list) else 0,
+        })
+    return out
+
+
+def _capture_quote_event(raw_event: dict[str, Any]) -> None:
+    """Optional, content-free structural capture for QQ quote events."""
+    if not bool(getattr(config, "QUOTE_EVENT_CAPTURE", False)):
+        return
+    try:
+        if not isinstance(raw_event, dict):
+            return
+        d = raw_event.get("d")
+        if not isinstance(d, dict):
+            return
+        ext = (d.get("message_scene") or {}).get("ext")
+        relevant = (int(d.get("message_type") or 0) == 103
+                    or bool(d.get("message_reference") or d.get("reference") or d.get("quote"))
+                    or "ref_msg_idx" in _shape_ext(ext)["keys"])
+        if not relevant:
+            return
+        reference = d.get("message_reference") or d.get("reference") or d.get("quote") or {}
+        shape = {
+            "captured_at": int(time.time()),
+            "event_type": str(raw_event.get("t") or ""),
+            "message_type": d.get("message_type"),
+            "content_len": len(str(d.get("content") or "")),
+            "reference_keys": sorted(reference.keys()) if isinstance(reference, dict) else [],
+            "reference_has_message_id": bool(reference.get("message_id")) if isinstance(reference, dict) else False,
+            "scene_ext": _shape_ext(ext),
+            "msg_elements_count": len(d.get("msg_elements") or [])
+            if isinstance(d.get("msg_elements"), list) else 0,
+            "msg_elements": _shape_elements(d.get("msg_elements")),
+            "attachments_count": len(d.get("attachments") or [])
+            if isinstance(d.get("attachments"), list) else 0,
+        }
+        path = config.DATA_DIR / "quote_event_shapes.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(shape, ensure_ascii=False) + "\n")
+    except Exception as exc:  # noqa: BLE001
+        log(f"引用事件结构采样失败：{type(exc).__name__}")
+
+
 def _event_dedupe_id(ev: Any) -> str:
     """Own message id; bot reply targets are not event identities."""
     msg_id = str(getattr(ev, "message_id", "") or "")
@@ -140,6 +230,7 @@ def _is_duplicate_event(ev: Any) -> bool:
 
 def on_event(raw_event: dict[str, Any]) -> None:
     try:
+        _capture_quote_event(raw_event)
         ev = transport.current().parse(raw_event)
         if ev is None:
             return

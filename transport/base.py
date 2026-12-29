@@ -46,12 +46,15 @@ class Event:
     # 通用非文本资源段（image/video/file/record/forward/face...）；images 保留兼容。
     attachments: list[dict[str, Any]] = field(default_factory=list)
     message_id: str = ""
+    platform_msg_idx: str = ""    # 平台引用索引（QQ 官方的 msg_idx，不是消息 id）
     reply_to: str | None = None
     reply_to_bot: bool = False   # 本轮引用了助手自己的一条消息（平台能确认时）
     quoted_message_id: str = ""  # 被引用消息的平台 id（OneBot reply/官方 message_reference）
+    quoted_ref_idx: str = ""     # 被引用消息的引用索引（QQ 官方 ref_msg_idx）
     quoted_text: str = ""        # 适配器能取到时的被引用内容摘要；取不到留空
     quoted_nick: str = ""
     quoted_is_bot: bool = False
+    quoted_images: list[str] = field(default_factory=list)  # 被引用消息里的图片 URL
     raw: dict[str, Any] = field(default_factory=dict)
     chat_type: str = "group"     # group | c2c（私聊）
 

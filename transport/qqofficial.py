@@ -31,6 +31,86 @@ def group_id_of(openid: str) -> int:
     return int(digest[:12], 16)
 
 
+_QUOTE_URL_RE = re.compile(r"https?://[^\s<>\"']+")
+
+
+def _scene_ext_map(scene: Any) -> dict[str, str]:
+    """Parse message_scene.ext (key=value) without assuming order."""
+    out: dict[str, str] = {}
+    ext = scene.get("ext") if isinstance(scene, dict) else None
+    if isinstance(ext, dict):
+        return {str(k): str(v) for k, v in ext.items() if str(v or "").strip()}
+    if isinstance(ext, list):
+        for item in ext:
+            if isinstance(item, str) and "=" in item:
+                key, value = item.split("=", 1)
+                if key.strip():
+                    out[key.strip()] = value.strip()
+            elif isinstance(item, dict):
+                key = item.get("key") or item.get("name")
+                value = item.get("value")
+                if key is not None and value is not None:
+                    out[str(key).strip()] = str(value).strip()
+    return out
+
+
+def _quoted_urls_from_text(text: str) -> list[str]:
+    """Recover image URLs from QQ's pre-rendered quote attachment text."""
+    urls: list[str] = []
+    for line in str(text or "").splitlines():
+        if "图片" not in line and "image" not in line.lower():
+            continue
+        for match in _QUOTE_URL_RE.finditer(line):
+            url = match.group(0).rstrip(".,;)，。；")
+            if url and url not in urls:
+                urls.append(url)
+    return urls
+
+
+def _clean_quoted_text(text: str) -> str:
+    """Drop QQ's pre-rendered attachment lines (signed URLs are not prompt text)."""
+    lines: list[str] = []
+    for line in str(text or "").splitlines():
+        lowered = line.lower()
+        if ("url:" in lowered or "url：" in lowered) and (
+                "图片" in line or "附件" in line or "image" in lowered):
+            continue
+        lines.append(line.rstrip())
+    return "\n".join(lines).strip()
+
+
+def _quote_elements_parts(elements: Any, *, depth: int = 0) -> tuple[list[str], list[str]]:
+    """Collect quoted text parts and image URLs from msg_elements recursively."""
+    texts: list[str] = []
+    urls: list[str] = []
+    if depth > 5 or not isinstance(elements, list):
+        return texts, urls
+    for item in elements:
+        if not isinstance(item, dict):
+            continue
+        content = str(item.get("content") or "").strip()
+        if content:
+            texts.append(content)
+            for url in _quoted_urls_from_text(content):
+                if url not in urls:
+                    urls.append(url)
+        for att in item.get("attachments") or []:
+            if not isinstance(att, dict):
+                continue
+            ctype = str(att.get("content_type") or att.get("mime") or "")
+            url = str(att.get("url") or att.get("source_url") or "").strip()
+            if ctype.startswith("image/") and url and url not in urls:
+                urls.append(url)
+        nested = item.get("msg_elements")
+        if isinstance(nested, list) and nested:
+            sub_texts, sub_urls = _quote_elements_parts(nested, depth=depth + 1)
+            texts.extend(sub_texts)
+            for url in sub_urls:
+                if url not in urls:
+                    urls.append(url)
+    return texts, urls
+
+
 class QQOfficialTransport:
     name = "qqofficial"
     capabilities = Capabilities(
@@ -329,12 +409,46 @@ class QQOfficialTransport:
         else:
             member = str(author.get("member_openid") or author.get("id") or "")
         nick = str(author.get("member_nickname") or author.get("username") or member or "某人")
-        reference = d.get("message_reference") or {}
+        own_id = str(d.get("id") or "")
         quoted_id = ""
-        if isinstance(reference, dict):
-            quoted_id = str(reference.get("message_id") or reference.get("id") or "")
-        if quoted_id and quoted_id == str(d.get("id") or ""):
+        for ref_key in ("message_reference", "reference", "quote"):
+            reference = d.get(ref_key)
+            if isinstance(reference, dict):
+                candidate = str(reference.get("message_id") or reference.get("id") or "")
+                if candidate:
+                    quoted_id = candidate
+                    break
+        scene_ext = _scene_ext_map(d.get("message_scene") or {})
+        own_msg_idx = str(scene_ext.get("msg_idx") or "").strip()
+        ref_msg_idx = str(scene_ext.get("ref_msg_idx") or "").strip()
+        elements = d.get("msg_elements") or []
+        if not quoted_id and isinstance(elements, list):
+            for item in elements:
+                if isinstance(item, dict):
+                    candidate = str(item.get("message_id") or item.get("id") or "").strip()
+                    if candidate:
+                        quoted_id = candidate
+                        break
+        if quoted_id and quoted_id == own_id:
             quoted_id = ""
+        # QQ may also send message_type=103 for passive reply echoes. Only trust
+        # msg_elements when an actual reference id/index is present.
+        has_quote_ref = bool(quoted_id or ref_msg_idx)
+        quoted_text = ""
+        quoted_images: list[str] = []
+        if has_quote_ref and isinstance(elements, list) and elements:
+            texts, quoted_images = _quote_elements_parts(elements)
+            quoted_text = _clean_quoted_text("\n".join(part for part in texts if part))
+            body = content.strip()
+            # Some official payloads concatenate the current body into the
+            # rendered quote text. Drop only that conservative suffix match.
+            if (quoted_text and body and len(body) >= 4
+                    and quoted_text.endswith(body) and len(quoted_text) > len(body)):
+                quoted_text = quoted_text[:-len(body)].rstrip(" ：:，,\n")
+            quoted_images = quoted_images[:3]
+            if quoted_images and "[图片" not in quoted_text and "[附件" not in quoted_text:
+                quoted_text = f"{quoted_text} [图片×{len(quoted_images)}]".strip()
+            quoted_text = quoted_text[:500]
         return Event(
             platform=self.name,
             group_key=group_openid,
@@ -346,9 +460,13 @@ class QQOfficialTransport:
             at_me=at_me,
             images=images,
             attachments=attachments,
-            message_id=str(d.get("id") or ""),
-            reply_to=str(d.get("id") or "") or None,
+            message_id=own_id,
+            platform_msg_idx=own_msg_idx,
+            reply_to=own_id or None,
             quoted_message_id=quoted_id,
+            quoted_ref_idx=ref_msg_idx,
+            quoted_text=quoted_text,
+            quoted_images=quoted_images,
             raw=raw,
             chat_type=chat_type,
         )

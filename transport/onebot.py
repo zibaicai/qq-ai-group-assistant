@@ -43,6 +43,28 @@ def _quote_excerpt(data: dict[str, Any]) -> str:
     return text[:300]
 
 
+def _quote_images(data: dict[str, Any]) -> list[str]:
+    """Extract image URLs from a get_msg response (array or CQ string)."""
+    urls: list[str] = []
+    msg = data.get("message")
+    if isinstance(msg, list):
+        for seg in msg:
+            if not isinstance(seg, dict) or str(seg.get("type") or "") != "image":
+                continue
+            raw = seg.get("data") or {}
+            url = _http_url(raw.get("url")) or _http_url(raw.get("file"))
+            if url and url not in urls:
+                urls.append(url)
+    elif isinstance(msg, str):
+        for match in re.finditer(r"\[CQ:image,([^\]]+)\]", msg):
+            for item in match.group(1).split(","):
+                if item.startswith("url="):
+                    url = _http_url(item[4:].replace("&amp;", "&"))
+                    if url and url not in urls:
+                        urls.append(url)
+    return urls[:3]
+
+
 def _attachment(kind: str, data: dict[str, Any], ordinal: int) -> dict[str, Any]:
     url = _http_url(data.get("url")) or _http_url(data.get("file"))
     raw = {}
@@ -127,6 +149,7 @@ class OneBotTransport:
         quoted_text = ""
         quoted_nick = ""
         quoted_is_bot = False
+        quoted_images: list[str] = []
         if reply_id:
             try:
                 mid: Any = int(reply_id) if str(reply_id).isdigit() else reply_id
@@ -138,6 +161,7 @@ class OneBotTransport:
                 reply_to_bot = quoted_is_bot
                 quoted_nick = str(sender.get("card") or sender.get("nickname") or uid or "")
                 quoted_text = _quote_excerpt(data)
+                quoted_images = _quote_images(data)
             except Exception:  # noqa: BLE001
                 reply_to_bot = False
 
@@ -162,6 +186,7 @@ class OneBotTransport:
             quoted_text=quoted_text,
             quoted_nick=quoted_nick,
             quoted_is_bot=quoted_is_bot,
+            quoted_images=quoted_images,
             raw=raw,
             attachments=attachments,
             message_id=str(raw.get("message_id") or ""),

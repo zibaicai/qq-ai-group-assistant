@@ -289,12 +289,14 @@ CREATE TABLE IF NOT EXISTS group_log (
     created  REAL    NOT NULL,
     platform TEXT    NOT NULL DEFAULT '',
     platform_message_id TEXT NOT NULL DEFAULT '',
+    platform_msg_idx TEXT NOT NULL DEFAULT '',
     parts_expected INTEGER NOT NULL DEFAULT 0,
     parts_stored   INTEGER NOT NULL DEFAULT 0,
     ingest_status  TEXT NOT NULL DEFAULT 'complete',
     reply_to_log_id INTEGER NOT NULL DEFAULT 0,
     quote_text   TEXT NOT NULL DEFAULT '',
-    quote_nick   TEXT NOT NULL DEFAULT ''
+    quote_nick   TEXT NOT NULL DEFAULT '',
+    quote_images TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_glog_group ON group_log(group_id, id);
 CREATE INDEX IF NOT EXISTS idx_glog_time ON group_log(group_id, created);
@@ -921,12 +923,14 @@ with _LOCK, _CONN:
     for _gcol, _gddl in (
         ("platform", "TEXT NOT NULL DEFAULT ''"),
         ("platform_message_id", "TEXT NOT NULL DEFAULT ''"),
+        ("platform_msg_idx", "TEXT NOT NULL DEFAULT ''"),
         ("parts_expected", "INTEGER NOT NULL DEFAULT 0"),
         ("parts_stored", "INTEGER NOT NULL DEFAULT 0"),
         ("ingest_status", "TEXT NOT NULL DEFAULT 'complete'"),
         ("reply_to_log_id", "INTEGER NOT NULL DEFAULT 0"),
         ("quote_text", "TEXT NOT NULL DEFAULT ''"),
         ("quote_nick", "TEXT NOT NULL DEFAULT ''"),
+        ("quote_images", "TEXT NOT NULL DEFAULT '[]'"),
     ):
         if _gcol not in _gcols:
             _CONN.execute(f"ALTER TABLE group_log ADD COLUMN {_gcol} {_gddl}")
@@ -934,6 +938,10 @@ with _LOCK, _CONN:
     _CONN.execute(
         "CREATE INDEX IF NOT EXISTS idx_glog_owner"
         " ON group_log(assistant_id, group_id, created)"
+    )
+    _CONN.execute(
+        "CREATE INDEX IF NOT EXISTS idx_glog_platform_idx"
+        " ON group_log(assistant_id, group_id, platform, platform_msg_idx)"
     )
     _mcols = [r["name"] for r in _CONN.execute("PRAGMA table_info(messages)").fetchall()]
     if "assistant_id" not in _mcols:
