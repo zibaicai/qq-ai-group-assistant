@@ -15,8 +15,15 @@ def _render_block(ctx):
     names = "、".join(info.get("tasks") or [])
     if not names:
         names = "（尚未配置任务模板）"
+    iso = info.get("isolation") or {}
+    isolation_note = (
+        f"\n当前隔离级别：Tier {int(iso.get('tier', 0))}；"
+        "只强制执行固定模板/环境变量白名单/工作区路径检查与进程清理，"
+        "没有独立低权限账号、workspace ACL 或强制断网。不要把它当作 OS 沙箱。"
+    )
     return ("【本机已授权任务】\n可用任务模板：" + names +
-            "\n只能用 local_task_run 的 task_name 调用这些模板；不接受任意命令/参数。失败/成功结果可作为学习反馈。")
+            "\n只能用 local_task_run 的 task_name 调用这些模板；不接受任意命令/参数。失败/成功结果可作为学习反馈。"
+            + isolation_note)
 
 
 def register() -> None:

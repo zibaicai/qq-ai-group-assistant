@@ -134,6 +134,68 @@ def main() -> None:
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 assert not alive, "Job Object should kill child left after normal exit"
                 print("  Job Object: 正常退出后残留 DETACHED 子进程被清理 OK")
+
+            print("== 5. 沙箱能力真实声明；未实现隔离声明 fail-closed ==")
+            iso = runner.sandbox_status()
+            assert iso["tier"] == 0 and iso["network_enforced"] is False, iso
+            assert iso["tier1_available"] is False and iso["tier2_available"] is False, iso
+            assert "workspace_acl" in iso["not_enforced"] and "network_isolation" in iso["not_enforced"]
+            if sys.platform.startswith("win"):
+                assert "job_object_kill_on_close" in iso["enforced"], iso
+            info = runner.describe_tasks()
+            assert info["isolation"] == iso and info["policies"]["echo_ok"]["risk"] == "read_only"
+
+            policy_cfg = dict(original_cfg)
+            policy_tasks = dict(original_cfg["tasks"])
+            policy_tasks.update({
+                "tier1_echo": {"argv": code("print('must-not-run')"), "sandbox_tier": 1},
+                "tier2_echo": {"argv": code("print('must-not-run')"), "sandbox_tier": 2},
+                "allow_net_echo": {
+                    "argv": code("print('must-not-run')"), "network": "explicit_allowlist",
+                },
+                "scoped_echo": {
+                    "argv": code("print('must-not-run')"), "write_scope": ["src"],
+                },
+                "bad_risk_echo": {
+                    "argv": code("print('must-not-run')"), "risk": "unspecified",
+                },
+                "destructive_echo": {
+                    "argv": code("print('destructive-ok')"), "risk": "destructive",
+                },
+                "declared_none_echo": {
+                    "argv": code("print('declared-ok')"), "risk": "read_only",
+                    "sandbox_tier": 0, "network": "none",
+                },
+            })
+            policy_cfg["tasks"] = policy_tasks
+            policy_path = root / "local_tasks_policy.json"
+            policy_path.write_text(json.dumps(policy_cfg, ensure_ascii=False), encoding="utf-8")
+            config.LOCAL_TASK_CONFIG = str(policy_path)
+            for name, expected in (
+                ("tier1_echo", "sandbox_tier_unavailable"),
+                ("tier2_echo", "sandbox_tier_unavailable"),
+                ("allow_net_echo", "network_allowlist_unavailable"),
+                ("scoped_echo", "task_scope_unavailable"),
+                ("bad_risk_echo", "invalid_task_policy:risk"),
+                ("destructive_echo", "destructive_not_authorized"),
+            ):
+                out = tool.local_task_run.handler({"task_name": name}, okctx)
+                assert expected in out and "must-not-run" not in out, (name, out)
+            filtered = runner.describe_tasks()
+            assert "tier1_echo" not in filtered["tasks"], filtered["tasks"]
+            assert "destructive_echo" not in filtered["tasks"], filtered["tasks"]
+            assert "declared_none_echo" in filtered["tasks"], filtered["tasks"]
+            out = tool.local_task_run.handler({"task_name": "declared_none_echo"}, okctx)
+            assert "成功" in out and "declared-ok" in out, out
+            assert filtered["isolation"]["network_enforced"] is False
+            policy_cfg["allow_destructive"] = True
+            policy_path.write_text(json.dumps(policy_cfg, ensure_ascii=False), encoding="utf-8")
+            assert "destructive_echo" in runner.describe_tasks()["tasks"]
+            out = tool.local_task_run.handler({"task_name": "destructive_echo"}, okctx)
+            assert "成功" in out and "destructive-ok" in out, out
+            prints = [str(r.get("stdout") or "") for r in store.local_tasks_store.list_runs(limit=100)]
+            assert not any("must-not-run" in text for text in prints), "未实现隔离声明的任务不应被启动"
+            print("  Tier 1/2、网络白名单、scope、未授权 destructive 均先拒绝；Tier 0 状态如实报告 OK")
     finally:
         config.LOCAL_TASKS_ENABLED = old["LOCAL_TASKS_ENABLED"]
         config.LOCAL_TASK_CONFIG = old["LOCAL_TASK_CONFIG"]

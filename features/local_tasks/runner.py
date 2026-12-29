@@ -24,6 +24,9 @@ import store
 _lock = threading.Lock()
 _SAFE_ENV_KEYS = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "PATH", "HOME",
                   "USERPROFILE", "TEMP", "TMP", "LANG", "LC_ALL", "PYTHONIOENCODING")
+_TASK_RISKS = ("read_only", "workspace_write", "destructive")
+_NETWORK_MODES = ("none", "explicit_allowlist")
+_SUPPORTED_SANDBOX_TIERS = (0,)
 
 
 def _base_dir() -> Path:
@@ -66,6 +69,59 @@ def _safe_env() -> dict[str, str]:
     env = {k: os.environ[k] for k in _SAFE_ENV_KEYS if k in os.environ}
     env["PYTHONIOENCODING"] = "utf-8"
     return env
+
+
+def sandbox_status() -> dict[str, Any]:
+    """Truthful capabilities of this host; never claim isolation we cannot enforce."""
+    windows = sys.platform.startswith("win")
+    return {
+        "tier": 0,
+        "tier_label": "host_user_job_object" if windows else "host_user_process_group",
+        "enforced": (["job_object_kill_on_close"] if windows
+                     else ["process_group_on_timeout"]),
+        "not_enforced": [
+            "dedicated_low_privilege_user", "workspace_acl",
+            "network_isolation", "filesystem_sandbox",
+        ],
+        "network_enforced": False,
+        "tier1_available": False,
+        "tier2_available": False,
+    }
+
+
+def _task_policy(task: dict[str, Any], cfg: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+    """Validate declared risk/isolation before any process is spawned (fail closed)."""
+    risk = str(task.get("risk") or "read_only").strip().lower()
+    if risk not in _TASK_RISKS:
+        return None, "invalid_task_policy:risk"
+    try:
+        tier = int(task.get("sandbox_tier", 0))
+    except (TypeError, ValueError):
+        return None, "invalid_task_policy:sandbox_tier"
+    if tier not in (0, 1, 2):
+        return None, "invalid_task_policy:sandbox_tier"
+    network = str(task.get("network") or "none").strip().lower()
+    if network not in _NETWORK_MODES:
+        return None, "invalid_task_policy:network"
+    if tier not in _SUPPORTED_SANDBOX_TIERS:
+        return None, "sandbox_tier_unavailable"
+    if network == "explicit_allowlist":
+        return None, "network_allowlist_unavailable"
+    if risk == "destructive" and cfg.get("raw", {}).get("allow_destructive") is not True:
+        return None, "destructive_not_authorized"
+    for scope_key in ("read_scope", "write_scope"):
+        scopes = task.get(scope_key)
+        if scopes in (None, []):
+            continue
+        if not isinstance(scopes, list) or not all(
+            isinstance(item, str) and item.strip() for item in scopes
+        ):
+            return None, f"invalid_task_policy:{scope_key}"
+        return None, "task_scope_unavailable"
+    return {
+        "risk": risk, "sandbox_tier": tier, "network": network,
+        "network_enforced": False,
+    }, ""
 
 
 def _load():
@@ -254,6 +310,9 @@ def run_task(task_name: str, *, turn_id: str = "", actor_id: int = 0) -> dict[st
         task = cfg["tasks"].get(name)
         if not isinstance(task, dict):
             return _deny(name, "task_not_approved", turn_id, actor_id)
+        _policy, policy_err = _task_policy(task, cfg)
+        if policy_err:
+            return _deny(name, policy_err, turn_id, actor_id)
         argv = task.get("argv")
         if not isinstance(argv, list) or not argv or not all(isinstance(x, str) and x for x in argv):
             return _deny(name, "invalid_argv", turn_id, actor_id)
@@ -367,10 +426,16 @@ def describe_tasks() -> dict[str, Any]:
     if cfg is None:
         return {"enabled": False, "reason": err, "tasks": []}
     descriptions = {}
+    policies: dict[str, dict[str, Any]] = {}
     for k, v in cfg["tasks"].items():
         if isinstance(v, dict):
+            policy, policy_err = _task_policy(v, cfg)
+            if policy_err:
+                continue
+            policies[str(k)] = policy
             d = str(v.get("description") or "").strip()[:200]
             if d:
                 descriptions[str(k)] = d
-    return {"enabled": True, "tasks": sorted(str(k) for k in cfg["tasks"].keys()),
-            "descriptions": descriptions}
+    return {"enabled": True, "tasks": sorted(policies),
+            "descriptions": descriptions, "policies": policies,
+            "isolation": sandbox_status()}

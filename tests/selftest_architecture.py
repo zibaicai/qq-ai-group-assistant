@@ -57,6 +57,7 @@ def main() -> None:
     assert "| D1 |" in arch, "ARCHITECTURE.md 缺少文档契约 D1"
     for rel in ("AGENTS.md", "docs/adr/README.md", "docs/design/README.md",
                 "docs/adr/0063-document-layering.md",
+                "docs/adr/0064-local-task-isolation-capability-declaration.md",
                 "docs/plan/当前任务队列.md",
                 "docs/adr/0005-private-chat-c2c.md", "docs/design/私聊-C2C-设计.md",
                 "docs/adr/0006-assistant-capability-scene-boundary.md",

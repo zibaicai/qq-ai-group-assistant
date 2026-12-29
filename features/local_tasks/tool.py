@@ -32,6 +32,7 @@ def _fail_text(res: dict[str, Any]) -> str:
         "仅主人本机终端 local 场景可用：运行一个主人在 local_tasks.json 中预授权的固定任务模板。"
         "参数只有 task_name，不接受任意命令/参数/shell；工作目录必须在主人指定 workspace 内。"
         "会返回退出码、stdout/stderr 摘要、耗时并写入审计，不继承 API keys/token。"
+        "当前是 Tier 0：不是 OS 沙箱，不强制断网，文件访问仍随宿主用户权限。"
         "只有任务成功/失败结果是客观信号，可交给学习反馈；不可用它执行未经主人授权的操作。"
     ),
     parameters={
