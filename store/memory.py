@@ -258,29 +258,58 @@ def fact_stats(group_id: int, assistant_id: str | None = None) -> dict[str, int]
     return {"active": int(row["active"] or 0), "expired": int(row["expired"] or 0)}
 
 
-def get_summary(group_id: int, assistant_id: str | None = None) -> tuple[int, str]:
+def get_summary(group_id: int, assistant_id: str | None = None, *,
+                scene_type: str | None = None,
+                session_id: str = "") -> tuple[int, str]:
+    """Latest rolling summary for a scene/session scope.
+
+    `scene_type=None` keeps the old unscoped lookup used by legacy callers.
+    Scoped non-local lookups fall back to pre-scope rows (scene_type='') once;
+    local sessions never inherit the old shared local summary.
+    """
     aid = _aid(assistant_id)
+    scene = str(scene_type or "").strip().lower()
+    session = str(session_id or "")[:120]
     with _LOCK:
-        row = _CONN.execute(
-            "SELECT upto_id, text FROM summaries WHERE assistant_id=? AND group_id=?"
-            " ORDER BY id DESC LIMIT 1",
-            (aid, group_id),
-        ).fetchone()
+        if not scene:
+            row = _CONN.execute(
+                "SELECT upto_id, text FROM summaries WHERE assistant_id=? AND group_id=?"
+                " ORDER BY id DESC LIMIT 1",
+                (aid, group_id),
+            ).fetchone()
+        else:
+            row = _CONN.execute(
+                "SELECT upto_id, text FROM summaries WHERE assistant_id=? AND group_id=?"
+                " AND scene_type=? AND session_id=? ORDER BY id DESC LIMIT 1",
+                (aid, group_id, scene[:20], session),
+            ).fetchone()
+            if row is None and scene != "local" and not session:
+                row = _CONN.execute(
+                    "SELECT upto_id, text FROM summaries WHERE assistant_id=? AND group_id=?"
+                    " AND scene_type='' AND session_id='' ORDER BY id DESC LIMIT 1",
+                    (aid, group_id),
+                ).fetchone()
     return (int(row["upto_id"]), row["text"]) if row else (0, "")
 
 
 def set_summary(group_id: int, upto_id: int, text: str,
-                assistant_id: str | None = None) -> None:
+                assistant_id: str | None = None, *, scene_type: str = "",
+                session_id: str = "") -> None:
     aid = _aid(assistant_id)
+    scene = str(scene_type or "").strip().lower()[:20]
+    session = str(session_id or "")[:120]
     with _LOCK, _CONN:
         _CONN.execute(
-            "INSERT INTO summaries(assistant_id,group_id,upto_id,text,created) VALUES (?,?,?,?,?)",
-            (aid, group_id, upto_id, text, time.time()),
+            "INSERT INTO summaries(assistant_id,group_id,upto_id,text,created,scene_type,session_id)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (aid, group_id, upto_id, text, time.time(), scene, session),
         )
         _CONN.execute(
-            "DELETE FROM summaries WHERE assistant_id=? AND group_id=? AND id NOT IN "
-            "(SELECT id FROM summaries WHERE assistant_id=? AND group_id=? ORDER BY id DESC LIMIT 3)",
-            (aid, group_id, aid, group_id),
+            "DELETE FROM summaries WHERE assistant_id=? AND group_id=? AND scene_type=?"
+            " AND session_id=? AND id NOT IN "
+            "(SELECT id FROM summaries WHERE assistant_id=? AND group_id=? AND scene_type=?"
+            " AND session_id=? ORDER BY id DESC LIMIT 3)",
+            (aid, group_id, scene, session, aid, group_id, scene, session),
         )
 
 

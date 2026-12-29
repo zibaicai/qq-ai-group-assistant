@@ -213,4 +213,16 @@ def delete_local(*, session_id: str = "", date: str = "", delete_all: bool = Fal
         cur = _CONN.execute(
             "DELETE FROM messages WHERE " + " AND ".join(where), params
         )
+        # Summaries are derived from these messages; a local history deletion
+        # must not leave the deleted content behind in a rolling summary.
+        swhere = ["assistant_id=?", "scene_type='local'"]
+        sparams: list[Any] = [_aid(assistant_id)]
+        if not delete_all and session_id:
+            swhere.append("session_id=?")
+            sparams.append(str(session_id))
+        # Date-only deletion may cut through a summary range; conservatively
+        # drop all local-scope summaries for this assistant in that case.
+        _CONN.execute(
+            "DELETE FROM summaries WHERE " + " AND ".join(swhere), sparams
+        )
     return int(cur.rowcount or 0)

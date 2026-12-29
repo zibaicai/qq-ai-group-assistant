@@ -59,7 +59,8 @@ def _pairs(msgs: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return out
 
 
-def _trim(group_id: int, msgs: list[dict[str, Any]], budget: int) -> list[dict[str, Any]]:
+def _trim(group_id: int, msgs: list[dict[str, Any]], budget: int, *,
+          scene_type: str = "group", session_id: str = "") -> list[dict[str, Any]]:
     """按权重淘汰，被淘汰的压成摘要存起来（不丢信息）。"""
     total_chars = sum(m["chars"] for m in msgs)
     if total_chars <= budget and len(msgs) <= config.WINDOW_KEEP:
@@ -88,12 +89,15 @@ def _trim(group_id: int, msgs: list[dict[str, Any]], budget: int) -> list[dict[s
     kept = [m for m in msgs if id(m) in keep_ids]
 
     if dropped:
-        _append_summary(group_id, dropped)
+        _append_summary(group_id, dropped, scene_type=scene_type, session_id=session_id)
     return kept
 
 
-def _append_summary(group_id: int, dropped: list[dict[str, Any]]) -> None:
-    upto_id, old = store.get_summary(group_id)
+def _append_summary(group_id: int, dropped: list[dict[str, Any]], *,
+                    scene_type: str = "group", session_id: str = "") -> None:
+    upto_id, old = store.get_summary(
+        group_id, scene_type=scene_type, session_id=session_id,
+    )
     lines = [old] if old else []
     for m in dropped:
         who = m.get("nick") or ("助手" if m["role"] == "assistant" else "某人")
@@ -102,7 +106,10 @@ def _append_summary(group_id: int, dropped: list[dict[str, Any]]) -> None:
     summary = "\n".join(lines[-40:])
     if len(summary) > 1500:
         summary = summary[-1500:]
-    store.set_summary(group_id, max(upto_id, dropped[-1]["id"]), summary)
+    store.set_summary(
+        group_id, max(upto_id, dropped[-1]["id"]), summary,
+        scene_type=scene_type, session_id=session_id,
+    )
 
 
 def build_messages(group_id: int, user_id: int = 0, nick: str = "",
@@ -113,6 +120,8 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
                    ambient_context: str = "") -> list[dict[str, Any]]:
     """组装上下文。注入块在 blocks.py 里注册，这里只负责取数据与装箱。"""
     scene = scenes.from_private(is_private)
+    scope_scene = str(scene_type or scene.key)
+    scope_session = str(session_id or "")
     group_facts, user_facts = store.facts_for(group_id, user_id, limit=8)
     if not scene.group_context:
         # 私聊是一等场景：只带用户级事实与私聊历史，不带群背景/群事实/
@@ -182,16 +191,21 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
         system += scene.system_note
     messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
 
-    upto_id, summary = store.get_summary(group_id)
+    upto_id, summary = store.get_summary(
+        group_id, scene_type=scope_scene, session_id=scope_session,
+    )
     if summary:
         messages.append({"role": "assistant", "content": "【此前对话摘要】\n" + summary})
 
     recent_kwargs: dict[str, Any] = {}
-    if str(scene_type or "") == "local" and session_id:
-        recent_kwargs = {"scene_type": "local", "session_id": session_id}
+    if scope_scene == "local":
+        recent_kwargs = {"scene_type": "local", "session_id": scope_session}
     window = [m for m in store.recent_messages(group_id, limit=60, **recent_kwargs)
               if m["id"] > upto_id]
-    window = _trim(group_id, window, config.CONTEXT_CHAR_BUDGET)
+    window = _trim(
+        group_id, window, config.CONTEXT_CHAR_BUDGET,
+        scene_type=scope_scene, session_id=scope_session,
+    )
     for m in window:
         if m["role"] == "user":
             label = m["nick"] or m["user_id"]

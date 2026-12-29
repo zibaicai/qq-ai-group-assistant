@@ -55,7 +55,9 @@ CREATE TABLE IF NOT EXISTS summaries (
     group_id INTEGER NOT NULL,
     upto_id  INTEGER NOT NULL,
     text     TEXT NOT NULL,
-    created  REAL NOT NULL
+    created  REAL NOT NULL,
+    scene_type TEXT NOT NULL DEFAULT '',
+    session_id TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS scene_context_cursors (
@@ -943,6 +945,10 @@ with _LOCK, _CONN:
     _scols = [r["name"] for r in _CONN.execute("PRAGMA table_info(summaries)").fetchall()]
     if "assistant_id" not in _scols:
         _CONN.execute("ALTER TABLE summaries ADD COLUMN assistant_id TEXT NOT NULL DEFAULT ''")
+    if "scene_type" not in _scols:
+        _CONN.execute("ALTER TABLE summaries ADD COLUMN scene_type TEXT NOT NULL DEFAULT ''")
+    if "session_id" not in _scols:
+        _CONN.execute("ALTER TABLE summaries ADD COLUMN session_id TEXT NOT NULL DEFAULT ''")
     _CONN.execute("UPDATE summaries SET assistant_id=? WHERE assistant_id=''", (ASSISTANT_ID,))
     _CONN.execute(
         "CREATE INDEX IF NOT EXISTS idx_summary_owner"
