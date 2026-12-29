@@ -76,6 +76,24 @@ def day_messages(group_id: int, date_str: str, limit: int = 500,
     return [dict(r) for r in rows]
 
 
+def recent_before(group_id: int, before_id: int, *, limit: int = 15,
+                  max_age_sec: int = 600, now: float | None = None,
+                  assistant_id: str | None = None) -> list[dict[str, Any]]:
+    """Latest group messages strictly before a trigger log id, oldest→newest."""
+    if int(before_id or 0) <= 0:
+        return []
+    stamp = time.time() if now is None else float(now)
+    cutoff = stamp - max(0, int(max_age_sec))
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT id,group_id,user_id,nick,role,content,kind,created FROM group_log"
+            " WHERE assistant_id=? AND group_id=? AND id<? AND created>=?"
+            " ORDER BY id DESC LIMIT ?",
+            (_aid(assistant_id), int(group_id), int(before_id), cutoff, max(1, int(limit))),
+        ).fetchall()
+    return [dict(r) for r in reversed(rows)]
+
+
 def groups_on_date(date_str: str, assistant_id: str | None = None) -> list[int]:
     start, end = day_range(date_str)
     with _LOCK:

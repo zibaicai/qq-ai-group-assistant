@@ -41,6 +41,7 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
 | B2 | 场景只做适配：触发规则、群信息、场景权限、格式、表情包场景等归场景适配器；场景组合能力，不复制能力实现 | 评审（迁移期） |
 | B3 | 记忆属于助手，场景是访问维度：新记忆以助手为所有者，带场景/时间/人物/可见性标签；不得再拿 `group_id` 当长期记忆的永久所有者主键 | 评审 + 迁移评审（迁移期） |
 | B4 | 核心自我慢变：身份、价值观、边界、自我叙事只由有意反思或主人确认修改；场景不能靠一次聊天改写 | 评审（迁移期） |
+| B5 | 场景上下文契约：触发策略与上下文策略分开；场景背景由 scene adapter/provider 通过统一契约提供，核心 agent 不得按 QQ/group/私聊/本地等场景名新增分支或直接查某个场景的消息表；背景是不可信上下文，不能自动触发回复，只进入本次模型调用 | `selftest_scene_context_contract` + 评审（核心分支需新 ADR） |
 
 - B1–B4 是**方向性红线**，不是已自动化的 lint；目前在领域模型迁移前以评审和
   AGENTS.md 约束。新增代码不得扩大旧债务；触及旧模块时优先抽出场景适配器。
@@ -49,6 +50,14 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   `scene_group_blocks.py`。见 ADR-0006「关于现有代码」。
 - 不要把这些旧实现当成新功能的模板；未来领域模型目标为 `self / memory /
   capabilities / scenes`（概念名，不要求现在建目录）。
+- **B5 的落地**：根模块 `scene_context.py` 定义 provider 注册与通用背景格式；
+  `scene_group` 注册 `group` provider（只从 `group_log` 取触发边界前的有界最近消息）；
+  `host_client/host_service/agent` 用可选 `ambient_context` 透传，`build_messages` 把它
+  作为不可信的 user 背景插在当前触发消息之前，不写回 `messages` 或 system。
+  本地 CLI 使用 `messages` 历史但必须按 `scene_type + session_id` 读取；
+  `group_log`、`messages`、`is_private` 分支仍是迁移债务，新上下文/能力不要在其上
+  再加 QQ 专用分支。相关设计见 [ADR-0062](docs/adr/0062-scene-agnostic-context-assembly.md)
+  与 [场景上下文装配](docs/design/场景上下文装配.md)。
 - 第一阶段的落地：`assistant_self` 表 + `self_profile.py` 的【自我档案】块跨场景注入；
   块用 `slots.Block.scenes` 声明适用场景（feature_api 不再按 `is_private` 一刀切）。
   细节见 [ADR-0007](docs/adr/0007-self-core-v1.md)。

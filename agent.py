@@ -109,7 +109,8 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
                    mode: str = persona.MODE_TASK, text: str = "",
                    is_private: bool = False, is_owner: bool = False,
                    turn_id: str = "", injection_id: str = "",
-                   scene_type: str = "", session_id: str = "") -> list[dict[str, Any]]:
+                   scene_type: str = "", session_id: str = "",
+                   ambient_context: str = "") -> list[dict[str, Any]]:
     """组装上下文。注入块在 blocks.py 里注册，这里只负责取数据与装箱。"""
     scene = scenes.from_private(is_private)
     group_facts, user_facts = store.facts_for(group_id, user_id, limit=8)
@@ -185,7 +186,11 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
     if summary:
         messages.append({"role": "assistant", "content": "【此前对话摘要】\n" + summary})
 
-    window = [m for m in store.recent_messages(group_id, limit=60) if m["id"] > upto_id]
+    recent_kwargs: dict[str, Any] = {}
+    if str(scene_type or "") == "local" and session_id:
+        recent_kwargs = {"scene_type": "local", "session_id": session_id}
+    window = [m for m in store.recent_messages(group_id, limit=60, **recent_kwargs)
+              if m["id"] > upto_id]
     window = _trim(group_id, window, config.CONTEXT_CHAR_BUDGET)
     for m in window:
         if m["role"] == "user":
@@ -198,6 +203,11 @@ def build_messages(group_id: int, user_id: int = 0, nick: str = "",
             messages.append({"role": "user", "content": f"[{label}]: {m['content']}"})
         else:
             messages.append({"role": "assistant", "content": m["content"]})
+    if ambient_context:
+        if messages and messages[-1].get("role") == "user":
+            messages.insert(len(messages) - 1, {"role": "user", "content": ambient_context})
+        else:
+            messages.append({"role": "user", "content": ambient_context})
     return messages
 
 
@@ -286,7 +296,8 @@ def _retry_reply(messages: list[dict[str, Any]], *, mode: str, base_max_tokens: 
 def _run_agent_impl(group_id: int, user_id: int, nick: str, text: str,
                     images: list[str] | None = None, *, is_private: bool = False,
                     is_owner: bool | None = None, turn_id: str = "", injection_id: str = "",
-                    scene_type: str = "", session_id: str = "") -> AgentReply:
+                    scene_type: str = "", session_id: str = "",
+                    ambient_context: str = "") -> AgentReply:
     """处理一条（或合并后的）消息，返回要发到群里的文本。"""
     images = images or []
     stored = text or (f"[图片×{len(images)}]" if images else "")
@@ -304,7 +315,8 @@ def _run_agent_impl(group_id: int, user_id: int, nick: str, text: str,
     messages = build_messages(group_id, user_id, nick, mode, text,
                               is_private=is_private, is_owner=bool(is_owner),
                               turn_id=turn_id, injection_id=injection_id,
-                              scene_type=scene_type or scene.key, session_id=session_id)
+                              scene_type=scene_type or scene.key, session_id=session_id,
+                              ambient_context=ambient_context)
 
     # 有图片时，把最后一条用户消息改成多模态内容
     if images and messages and messages[-1]["role"] == "user":
@@ -428,7 +440,7 @@ def _run_agent_impl(group_id: int, user_id: int, nick: str, text: str,
 def run_agent(group_id: int, user_id: int, nick: str, text: str,
               images: list[str] | None = None, *, is_private: bool = False,
               is_owner: bool | None = None, scene_type: str = "",
-              session_id: str = "") -> AgentReply:
+              session_id: str = "", ambient_context: str = "") -> AgentReply:
     """Generate one reply with a turn/injection id for learning attribution."""
     import uuid as _uuid
     turn_id = _uuid.uuid4().hex
@@ -437,6 +449,7 @@ def run_agent(group_id: int, user_id: int, nick: str, text: str,
         group_id, user_id, nick, text, images, is_private=is_private,
         is_owner=is_owner, turn_id=turn_id, injection_id=injection_id,
         scene_type=scene_type, session_id=session_id,
+        ambient_context=ambient_context,
     )
     try:
         reply.turn_id = turn_id

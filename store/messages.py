@@ -25,12 +25,21 @@ def add_message(group_id: int, user_id: int, nick: str, role: str, content: str,
 
 
 def recent_messages(group_id: int, limit: int = 40,
-                    assistant_id: str | None = None) -> list[dict[str, Any]]:
+                    assistant_id: str | None = None, *, scene_type: str | None = None,
+                    session_id: str | None = None) -> list[dict[str, Any]]:
+    where = ["assistant_id=?", "group_id=?"]
+    params: list[Any] = [_aid(assistant_id), group_id]
+    if scene_type is not None:
+        where.append("scene_type=?")
+        params.append(str(scene_type))
+    if session_id is not None:
+        where.append("session_id=?")
+        params.append(str(session_id))
     with _LOCK:
         rows = _CONN.execute(
-            "SELECT * FROM messages WHERE assistant_id=? AND group_id=?"
-            " ORDER BY id DESC LIMIT ?",
-            (_aid(assistant_id), group_id, limit),
+            "SELECT * FROM messages WHERE " + " AND ".join(where)
+            + " ORDER BY id DESC LIMIT ?",
+            params + [limit],
         ).fetchall()
     return [dict(r) for r in reversed(rows)]
 

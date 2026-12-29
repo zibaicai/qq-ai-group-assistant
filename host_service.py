@@ -113,7 +113,8 @@ def _run_agent(group_id: int, user_id: int, nick: str, text: str,
                images: list[str] | None = None, *, is_private: bool,
                is_owner: bool | None, platform: str = "host",
                capabilities: dict[str, Any] | None = None,
-               scene_type: str = "", session_id: str = ""):
+               scene_type: str = "", session_id: str = "",
+               ambient_context: str = ""):
     """串行调用核心 agent，并临时装载发起场景的 caps（发图能力/格式）。"""
     with _agent_lock:
         old_platform = caps.platform()
@@ -123,6 +124,7 @@ def _run_agent(group_id: int, user_id: int, nick: str, text: str,
             return _call_agent(
                 group_id, user_id, nick, text, images, is_private=is_private,
                 is_owner=is_owner, scene_type=scene_type, session_id=session_id,
+                ambient_context=ambient_context,
             )
         finally:
             caps.set_platform(old_platform, old_caps)
@@ -158,7 +160,7 @@ def _register_actions(actions: list[Any]) -> tuple[str, list[dict[str, Any]]]:
 def _call_agent(group_id: int, user_id: int, nick: str, text: str,
                 images: list[str] | None = None, *, is_private: bool = False,
                 is_owner: bool | None = None, scene_type: str = "",
-                session_id: str = ""):
+                session_id: str = "", ambient_context: str = ""):
     """Call agent.run_agent, staying compatible with older test/back-end fakes."""
     try:
         params = inspect.signature(agent.run_agent).parameters
@@ -168,9 +170,19 @@ def _call_agent(group_id: int, user_id: int, nick: str, text: str,
     except (TypeError, ValueError):
         supports = False
     if supports:
+        extra: dict[str, Any] = {}
+        try:
+            p2 = inspect.signature(agent.run_agent).parameters
+            if "ambient_context" in p2 or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in p2.values()
+            ):
+                extra["ambient_context"] = ambient_context
+        except (TypeError, ValueError):
+            pass
         return agent.run_agent(
             group_id, user_id, nick, text, images, is_private=is_private,
             is_owner=is_owner, scene_type=scene_type, session_id=session_id,
+            **extra,
         )
     return agent.run_agent(
         group_id, user_id, nick, text, images, is_private=is_private, is_owner=is_owner,
@@ -181,7 +193,7 @@ def _run_scene_reply(scene: str, group_id: int, user_id: int, nick: str,
                      text: str, images: list[str], *, is_private: bool,
                      is_owner: bool | None, platform: str,
                      capabilities: dict[str, Any], group_key: str,
-                     reply_to: str | None) -> dict[str, Any]:
+                     reply_to: str | None, ambient_context: str = "") -> dict[str, Any]:
     """串行执行场景 agent + 群聊回复后处理，并保留待回执的 action 回调。"""
     with _agent_lock:
         old_platform = caps.platform()
@@ -192,6 +204,7 @@ def _run_scene_reply(scene: str, group_id: int, user_id: int, nick: str,
                 group_id, user_id, nick, text, images,
                 is_private=is_private, is_owner=is_owner,
                 scene_type=("group" if scene == "group" else "c2c"), session_id="",
+                ambient_context=ambient_context,
             )
             if scene == "group":
                 feature_api.ensure_loaded()
@@ -537,6 +550,7 @@ class HostHandler(BaseHTTPRequestHandler):
                 capabilities=capabilities,
                 group_key=str(body.get("group_key") or "")[:120],
                 reply_to=(str(body["reply_to"])[:120] if body.get("reply_to") else None),
+                ambient_context=str(body.get("ambient_context") or "")[:8000],
             )
             self._send(200, {
                 "ok": True,

@@ -20,11 +20,12 @@ import identity
 import proactive
 import roster
 import safety
+import scene_context
 import social as socialmod
 import store
 import transport
 
-pending: dict[int, list[tuple[str, int, str, str, list[str], int | None, str | None]]] = {}
+pending: dict[int, list[tuple[str, int, str, str, list[str], int | None, str | None, int]]] = {}
 timers: dict[int, threading.Timer] = {}
 locks: dict[int, threading.Lock] = {}
 cooldown: dict[tuple[int, int], float] = {}
@@ -162,6 +163,25 @@ def _proactive_turn(group_id: int, reason: str) -> None:
             _proactive_busy.discard(group_id)
 
 
+def _group_pre_context(group_id: int, *, before_id: int = 0, session_id: str = "",
+                       now: float | None = None, **_kw) -> str:
+    if not bool(getattr(config, "GROUP_AMBIENT_ENABLED", False)) or int(before_id or 0) <= 0:
+        return ""
+    rows = store.group_log_store.recent_before(
+        int(group_id), int(before_id),
+        limit=max(1, int(getattr(config, "GROUP_AMBIENT_MAX_MESSAGES", 15))),
+        max_age_sec=max(0, int(getattr(config, "GROUP_AMBIENT_MAX_AGE_SEC", 600))),
+        now=now,
+    )
+    return scene_context.format_background(
+        rows, label="最近群聊背景",
+        budget=max(200, int(getattr(config, "GROUP_AMBIENT_CHAR_BUDGET", 2000))),
+    )
+
+
+scene_context.register_provider("group", _group_pre_context)
+
+
 def flush(group_id: int) -> None:
     with state_guard:
         batch = pending.pop(group_id, [])
@@ -177,16 +197,26 @@ def flush(group_id: int) -> None:
             timers[group_id].start()
         return
     try:
-        group_key, uid, nick, text, images, at_target, reply_to = batch[-1]
+        last_row = batch[-1]
+        group_key, uid, nick, text, images, at_target, reply_to = last_row[:7]
         if len(batch) > 1:
-            text = "\n".join(f"[{n}]: {t}" for _, _, n, t, _, _, _ in batch)
-            for _, _, _, _, imgs, _, _ in batch:
-                images = images + [u for u in imgs if u not in images]
+            text = "\n".join(f"[{row[2]}]: {row[3]}" for row in batch)
+            for row in batch:
+                images = images + [u for u in row[4] if u not in images]
         images = images[:3]
+        first_log_id = next((int(row[7]) for row in batch
+                             if len(row) > 7 and int(row[7] or 0) > 0), 0)
+        ambient_context = ""
+        if first_log_id:
+            try:
+                ambient_context = scene_context.build_pre_context(
+                    "group", int(group_id), before_id=first_log_id, now=time.time())
+            except Exception:  # noqa: BLE001
+                ambient_context = ""
         _log(f"group={group_id} user={nick}({uid}) 处理 {len(batch)} 条，图片 {len(images)} 张")
         result = host_client.run_agent(
             int(group_id), int(uid), nick, text, images,
-            group_key=group_key, reply_to=reply_to,
+            group_key=group_key, reply_to=reply_to, ambient_context=ambient_context,
         )
         delegated = bool(getattr(result, "delegated", False))
         if delegated:
@@ -435,7 +465,8 @@ def handle_event(ev: Any, raw_event: dict[str, Any]) -> None:
         )
 
         with state_guard:
-            pending.setdefault(group_id, []).append((ev.group_key, user_id, nick, text, images, at_target, ev.reply_to))
+            pending.setdefault(group_id, []).append(
+                (ev.group_key, user_id, nick, text, images, at_target, ev.reply_to, log_id))
             if group_id in timers:
                 timers[group_id].cancel()
             timer = threading.Timer(config.MERGE_WINDOW_SEC, flush, args=(group_id,))
