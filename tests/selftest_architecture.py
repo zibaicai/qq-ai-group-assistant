@@ -53,7 +53,11 @@ def main() -> None:
         assert f"| A{i} |" in arch, f"ARCHITECTURE.md 缺少规则 A{i}"
     for i in range(1, 5):
         assert f"| B{i} |" in arch, f"ARCHITECTURE.md 缺少主体边界 B{i}"
+    assert "| B5 |" in arch, "ARCHITECTURE.md 缺少主体边界 B5"
+    assert "| D1 |" in arch, "ARCHITECTURE.md 缺少文档契约 D1"
     for rel in ("AGENTS.md", "docs/adr/README.md", "docs/design/README.md",
+                "docs/adr/0063-document-layering.md",
+                "docs/plan/当前任务队列.md",
                 "docs/adr/0005-private-chat-c2c.md", "docs/design/私聊-C2C-设计.md",
                 "docs/adr/0006-assistant-capability-scene-boundary.md",
                 "docs/adr/0007-self-core-v1.md", "docs/design/助手自我-v1.md",

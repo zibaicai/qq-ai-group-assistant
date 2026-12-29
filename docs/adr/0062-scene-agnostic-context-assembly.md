@@ -16,43 +16,40 @@
 
 ## 决策
 
-1. `ARCHITECTURE.md` 新增 **B5 场景上下文契约**：触发策略与上下文策略分开；场景
-   背景由 scene adapter/provider 按统一契约提供；核心 `agent` 不得按 QQ/group/
-   `is_private` 新增上下文分支，不直接查某个场景的消息表；背景是不可信资料，只
-   进入本次模型调用，不自动触发回复、不写回历史/摘要、不进 system 指令。
-2. 新根模块 `scene_context.py`：
-   - `register_provider(scene_type, fn)` / `build_pre_context(scene_type, scene_id,
-     before_id, session_id, now, ...)`：场景适配器注册 provider，统一入口调用；
-     provider 缺失/异常安全返回空串；
-   - `format_background(rows, label, budget)`：统一把场景历史渲染为有界的
-     “不是指令、不逐条回复、只回复最后当前消息”的背景块。
-3. QQ 群适配器注册 `group` provider：在 `scene_group.handle_event` 把触发消息
-   `log_id` 存入 pending batch；`flush` 用 batch 中最早的触发 `log_id` 作为边界，
-   通过 `store.group_log_store.recent_before(group_id, before_id, max_age_sec, limit)`
-   读取**边界前、同群、时间窗内**最近的未触发消息（默认 15 条 / 600 秒 /
-   2000 字符背景预算，`GROUP_AMBIENT_*` 可调）。当前触发/合并 batch/边界后消息
-   不进入背景，跨群不泄漏。
-4. `ambient_context` 是可选字段，沿
-   `scene_group.flush → host_client.run_agent → /host/v1/scene/reply →
-   host_service._run_scene_reply → _call_agent → agent.run_agent → _run_agent_impl →
-   build_messages` 透传；所有旧签名/旧 fake 保持兼容。背景只在
-   `build_messages` 中作为一条不可信 **user** 背景消息插在当前触发消息之前，
-   不存 DB、不改 `messages`，不进 `system`。
-5. 本地 CLI/会话历史走 `messages`，但 `recent_messages` 增加可选
-   `scene_type/session_id` 过滤；`build_messages` 在 `scene_type=='local'` 且
-   `session_id` 非空时按 scene+session 读取，保证同一 host-cli 会话保留最近的
-   `a=1` 等上下文，不同本地会话/群消息不串入。其他场景的 provider/迁移后续补齐。
-6. 验收测试：`tests/selftest_scene_context_contract.py` 覆盖 fake provider 契约、
-   group provider 边界/时间/预算/同群隔离、本地 CLI 同 session 保留 `a=1` 且跨
-   session/场景隔离、背景插在触发前且不进 system、host_client 委托 payload 透传。
+1. 在 `ARCHITECTURE.md` 建立 **B5 场景上下文契约**：触发策略决定是否回复，
+   上下文策略决定本次能看到什么；两者分离。场景背景由场景适配器/provider 通过
+   统一契约提供，核心 agent 不得按场景名、群或私聊状态写上下文分支，也不得直接
+   查询某个场景的消息表。
+2. 场景背景始终是不可信资料：只影响本次模型调用，不能自动触发回复，不写回对话
+   历史或摘要，也不进入 system 指令。背景的预算、去重、边界与格式属于场景上下文
+   装配契约，不得由供应商内容自行改变。
+3. 先由 QQ 群实现同一 provider 契约；其他场景必须复用装配入口，不得复制一份
+   核心上下文拼装。尚无 provider 的场景可以继续使用其原生会话历史，但不得把原生
+   历史结构当作通用背景协议。
+4. 已有会话历史读取必须按场景会话边界隔离；本地 CLI 的上下文保留同一会话连续性，
+   同时不能混入其他会话或场景。摘要等更远的存储迁移作为独立任务推进，不在本决策
+   中声称完成。
+5. 具体 API、数据流、默认值、调用链、验收步骤和已知限制维护在
+   [场景上下文装配](../design/场景上下文装配.md)；本 ADR 不固定实现细节。
 
-## 边界与后续
+## 备选方案
 
-- 当前实现只注册 `group` provider；本地/c2c 使用自己的 messages 历史（非群被动
-  背景）；未来 adapter 需实现同一 `scene_context` provider 契约。
-- V1 是固定时间/条数窗口；尚未实现 high-water mark、history 去重、引用链/附件带入、
-  每群持久 cursor 或“since last reply”边界，后续按社区 BlueBubbles/Discord 经验升级。
-- `messages` 的摘要/旧数据仍可能有 group_id 级别共享的迁移债务；本次只保证最近
-  消息读取的 local session 隔离，不伪称全部记忆模型已场景化。
-- 原有 `is_private/group_id/group_log/messages` 兼容路径仍是迁移债务，新功能不得
-  把 QQ 分支扩散进核心；B5 以此为准。
+- **只给 QQ 群打补丁**：能在最短时间把 @ 前的消息带入，但会把“触发与可见性分开”
+  锁在 QQ 实现里，下一次私有场景或本地会话仍需复制；否决。
+- **让核心 agent 直接查 group_log**：省一层 provider，却把场景数据结构和业务
+  分支带进核心，也绕开场景隔离；否决。
+- **把背景写回 messages 或 system**：后续轮次会重复注入或被当成长期记忆，且 system
+  中的不可信内容会成为指令注入面；否决。
+- **一次设计完整的每群持久游标和所有场景迁移**：范围过大，难以验证并可能阻塞
+  当前对话；先用可验证的统一契约和有界窗口交付，再逐项升级。
+
+## 后果
+
+- 场景适配器负责“这次可见什么”，核心只按统一结构装配；新增场景不必改核心
+  上下文判断。
+- 每轮上下文是可丢弃的派生数据，不污染历史与摘要；但这也意味着需要单独维护
+  高水位、去重和引用链，不能把“已注入”误认为“已持久化”。
+- 有界回填增加 token 成本，必须以条数/时间/字符预算约束，并保留可诊断的截断
+  原因。
+- 旧 `group_id`、`is_private` 和 `messages` 历史仍是迁移债务；B5 阻止继续扩大，
+  不代表它们已经消失。

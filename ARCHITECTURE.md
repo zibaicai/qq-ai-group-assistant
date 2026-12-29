@@ -50,14 +50,6 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   `scene_group_blocks.py`。见 ADR-0006「关于现有代码」。
 - 不要把这些旧实现当成新功能的模板；未来领域模型目标为 `self / memory /
   capabilities / scenes`（概念名，不要求现在建目录）。
-- **B5 的落地**：根模块 `scene_context.py` 定义 provider 注册与通用背景格式；
-  `scene_group` 注册 `group` provider（只从 `group_log` 取触发边界前的有界最近消息）；
-  `host_client/host_service/agent` 用可选 `ambient_context` 透传，`build_messages` 把它
-  作为不可信的 user 背景插在当前触发消息之前，不写回 `messages` 或 system。
-  本地 CLI 使用 `messages` 历史但必须按 `scene_type + session_id` 读取；
-  `group_log`、`messages`、`is_private` 分支仍是迁移债务，新上下文/能力不要在其上
-  再加 QQ 专用分支。相关设计见 [ADR-0062](docs/adr/0062-scene-agnostic-context-assembly.md)
-  与 [场景上下文装配](docs/design/场景上下文装配.md)。
 - 第一阶段的落地：`assistant_self` 表 + `self_profile.py` 的【自我档案】块跨场景注入；
   块用 `slots.Block.scenes` 声明适用场景（feature_api 不再按 `is_private` 一刀切）。
   细节见 [ADR-0007](docs/adr/0007-self-core-v1.md)。
@@ -171,6 +163,15 @@ slots, persona, tooling.spec`。不允许依赖 `agent / blocks / main / tooling
   reject_self_update / list_* / rollback_self_update`；主人确认后才写入自我
   （见 [ADR-0022](docs/adr/0022-self-reflection-growth-loop-v1.md)）。
 
+## 1c. 文档契约（D1）
+
+| 编号 | 规则 | 强制方式 |
+|---|---|---|
+| D1 | 文档分层：`ARCHITECTURE.md` 只写短规范、强制方式与链接；理由和取舍归 ADR；API、数据流、默认值与调用链归 `docs/design/`；`AGENTS.md` 与任务队列只做入口、检查清单和状态，不复制正文 | 评审 + `selftest_architecture` 检查入口与链接存在 |
+
+文档职责与编辑规则见 [ADR-0063](docs/adr/0063-document-layering.md)。
+当前工作入口见 [当前任务队列](docs/plan/当前任务队列.md)。
+
 ## 2. 硬规则（可执行）
 
 | 编号 | 规则 | 强制方式 |
@@ -278,3 +279,4 @@ python lint_imports.py
 - [AGENTS.md](AGENTS.md)：编码代理入口
 - [docs/design/](docs/design/)：功能设计与行为规格
 - [docs/adr/](docs/adr/)：架构决策记录
+- [docs/plan/当前任务队列.md](docs/plan/当前任务队列.md)：持久任务状态与验收入口

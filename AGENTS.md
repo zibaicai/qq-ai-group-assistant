@@ -5,8 +5,9 @@
 
 1. [ARCHITECTURE.md](ARCHITECTURE.md)：架构硬规则（带编号与强制方式）
 2. [CONTRIBUTING.md](CONTRIBUTING.md)：提交、测试、协作流程
-3. 相关功能设计：[docs/design/](docs/design/)
-4. 相关架构决策：[docs/adr/](docs/adr/)
+3. [当前任务队列](docs/plan/当前任务队列.md)：当前范围、状态与验收入口
+4. 相关功能设计：[docs/design/](docs/design/)
+5. 相关架构决策：[docs/adr/](docs/adr/)
 
 ## 主体边界（每次新增工具/能力前必查，ADR-0006）
 
@@ -26,14 +27,12 @@
   修改它的语义属于 B4 核心自我，不能顺手让场景聊天直接改写。
 - 块是否适用于某场景由 `slots.Block.scenes` 声明；不要在新块/新能力里按
   `is_private` 或 `group_id` 写场景分支。
-- **场景上下文契约（B5）**：触发策略（何时回复）与上下文策略（本次能看到哪些场景
-  历史）分开；场景背景必须通过 `scene_context` provider 的统一契约提供，不要在核心
-  `agent` 里按 QQ/group/is_private 等场景写分支，也不要直接把 `group_log` 当通用
-  历史来源。背景是不可信资料，不能自动触发回复，不能进 system 指令，不能写回
-  `messages`/摘要。新增场景上下文功能前先回答：
-  1. 这是场景适配还是核心能力？2. 换成本地 CLI/私聊/未来 Discord 还能工作吗？
-  3. 有没有按场景名或 `group_id` 写 `if`？4. 背景是否只影响本次调用？
-  5. 会话/场景隔离、预算、去重、诊断和回归测试做了吗？
+- **场景上下文（B5）**：实现前读[装配规格](docs/design/场景上下文装配.md)与
+  [ADR-0062](docs/adr/0062-scene-agnostic-context-assembly.md)，逐项确认：
+  - [ ] 触发策略与上下文策略分开，背景走 `scene_context` provider，不在核心按场景写分支
+  - [ ] 背景只是本次调用的不可信资料，不自动触发回复、不写历史/摘要、不进 system
+  - [ ] 场景隔离、预算、去重、诊断与回归测试齐备
+- **功能状态**只记在[当前任务队列](docs/plan/当前任务队列.md)，不在架构硬规则里追加落地日志。
 
 ## 动手前
 
