@@ -129,7 +129,7 @@ def reflect_self(args: dict, ctx: ToolContext) -> str:
         "type": "object",
         "properties": {
             "field": {"type": "string", "enum": list(self_profile.FIELD_ORDER)},
-            "value": {"type": "string", "description": "完整的新内容，最多 2000 字"},
+            "value": {"type": "string", "description": "完整的新内容，不超过该字段字数上限"},
             "reason": {"type": "string", "description": "为什么值得改，最多 300 字"},
             "evidence": {"type": "string", "description": "依据，如某段经历/教训，最多 500 字"},
         },
