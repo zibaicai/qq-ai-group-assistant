@@ -315,6 +315,25 @@ CREATE TABLE IF NOT EXISTS group_log (
 CREATE INDEX IF NOT EXISTS idx_glog_group ON group_log(group_id, id);
 CREATE INDEX IF NOT EXISTS idx_glog_time ON group_log(group_id, created);
 
+CREATE TABLE IF NOT EXISTS group_log_cleanups (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id TEXT    NOT NULL,
+    group_id     INTEGER NOT NULL,
+    deleted      INTEGER NOT NULL,
+    keep         INTEGER NOT NULL,
+    days         INTEGER NOT NULL,
+    cutoff       REAL    NOT NULL,
+    created      REAL    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_glog_cleanups
+    ON group_log_cleanups(assistant_id, created DESC);
+
+CREATE TABLE IF NOT EXISTS maintenance_state (
+    name    TEXT PRIMARY KEY,
+    day     TEXT NOT NULL,
+    updated REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS diaries (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     assistant_id TEXT   NOT NULL DEFAULT '',

@@ -325,10 +325,35 @@ def _is_topic_recap_request(text: str) -> bool:
     return bool(value and any(p.search(value) for p in _TOPIC_RECAP_PATTERNS))
 
 
+_HISTORY_ACCESS_PATTERNS = (
+    # “大概能看到多少条”“只能看到四条吗”“还能看到群消息吗”
+    re.compile(r"(?:能|可以|还|只|大概|总共).{0,6}看到.{0,6}"
+               r"(?:多少|几|[零一二两三四五六七八九十百]+)\s*(?:条|个|轮)?"),
+    re.compile(r"(?:还能|能不能|可以|能).{0,2}看到.{0,6}"
+               r"(?:群消息|聊天记录|历史记录|消息记录)"),
+    re.compile(r"(?:能|可以).{0,2}看(?:到)?(?:多早|多远|多久|多少|几条|几号)"),
+    # “之前的记录”“为什么之前的读不出来”“之前的消息找不到”
+    re.compile(r"(?:之前|以前|更早|前面|原来|旧).{0,10}(?:读|看)不(?:出来|到|见)"),
+    re.compile(r"(?:之前|以前|更早|前面|原来|旧).{0,8}"
+               r"(?:记录|消息|聊天记录|历史).{0,10}(?:读不|看不|找不|没了|丢失|没有|消失|看不到)?"),
+    re.compile(r"(?:记录|群消息|聊天记录|历史).{0,10}"
+               r"(?:看不到|读不出来|找不到|没了|丢失|消失)"),
+    # “往前翻”“翻一下记录”“查一下聊天记录”
+    re.compile(r"(?:往前|往回|再往前|往前再).{0,4}(?:翻|看|查)"),
+    re.compile(r"(?:翻|查|看)(?:一下|一翻|翻)?(?:记录|历史|聊天记录)"),
+)
+
+
+def _is_history_access_question(text: str) -> bool:
+    """Whether the speaker is asking how much history the bot can see/retrieve."""
+    value = _compact_text(text)
+    return bool(value and any(p.search(value) for p in _HISTORY_ACCESS_PATTERNS))
+
+
 def _context_window_mode(text: str, *, has_quote: bool = False) -> str:
     """Classify a trigger into topic_recap / pointer / self_contained / normal."""
     if (bool(getattr(config, "GROUP_AMBIENT_TOPIC_ENABLED", True))
-            and _is_topic_recap_request(text)):
+            and (_is_topic_recap_request(text) or _is_history_access_question(text))):
         return "topic_recap"
     if bool(getattr(config, "GROUP_AMBIENT_POINTER_ENABLED", True)) and (
         _is_pointer_message(text) or has_quote

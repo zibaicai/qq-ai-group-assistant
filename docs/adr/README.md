@@ -70,5 +70,6 @@
 | [0064](0064-local-task-isolation-capability-declaration.md) | 本机任务隔离真实边界与模板安全元数据（Tier 0；Tier 1/2 仍待条件） | Accepted |
 | [0065](0065-host-autonomy-safety-hardening.md) | 专用主机自主模式安全前置与进程清理硬化 | Accepted |
 | [0066](0066-identity-seed-growth-ledger.md) | 身份种子、成长账本与自我修订分层 | Accepted（核心已实施；签名/外部锚定待接入） |
+| [0067](0067-history-visibility-and-retention.md) | 群聊历史可见性、补充背景与保留审计 | Accepted |
 
 新增 ADR 时复制 [template.md](template.md)。

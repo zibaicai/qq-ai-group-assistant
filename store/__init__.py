@@ -41,6 +41,7 @@ from store import sticker_log as sticker_log_store
 from store import sticker_queue as sticker_queue_store
 from store import learning as learning_store
 from store import local_tasks as local_tasks_store
+from store import maintenance as maintenance_store
 from store import host_ops as host_ops_store
 from store import scene_context as scene_context_store
 from store import shared_memory as shared_memory_store
@@ -81,6 +82,7 @@ __all__ = [
     "sticker_queue_store",
     "learning_store",
     "local_tasks_store",
+    "maintenance_store",
     "host_ops_store",
     "scene_context_store",
     "shared_memory_store",

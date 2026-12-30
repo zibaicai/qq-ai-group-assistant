@@ -265,15 +265,14 @@ def _send_alert(text: str) -> None:
             log(f"告警邮件发送失败：{detail}")
 
 
-_decay_day = {"date": ""}
-
-
 def _maybe_daily_decay() -> None:
-    """每天跑一次梗表衰减（30 天未出现降权）。"""
-    today = time.strftime("%Y-%m-%d")
-    if _decay_day["date"] == today:
+    """每天跑一次梗表衰减和群日志清理；日期标记落库，进程重启不会当天重复执行。"""
+    try:
+        if not store.maintenance_store.claim_day("daily_decay"):
+            return
+    except Exception as exc:  # noqa: BLE001
+        log(f"每日维护日期标记失败：{type(exc).__name__}")
         return
-    _decay_day["date"] = today
     try:
         n = store.lexicon_store.decay_all()
         if n:
@@ -283,7 +282,7 @@ def _maybe_daily_decay() -> None:
     try:
         n = store.group_log_store.cleanup_all()
         if n:
-            log(f"群聊日志清理：{n} 条")
+            log(f"群聊日志清理：{n} 条（保留最近 {config.GROUP_LOG_KEEP} 条或 {config.GROUP_LOG_DAYS} 天）")
     except Exception as exc:  # noqa: BLE001
         log(f"群聊日志清理失败：{type(exc).__name__}")
     feature_api.emit("daily")

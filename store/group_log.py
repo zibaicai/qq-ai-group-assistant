@@ -214,22 +214,29 @@ def groups_on_date(date_str: str, assistant_id: str | None = None) -> list[int]:
     return [int(r["group_id"]) for r in rows]
 
 
-def cleanup(group_id: int, keep: int = KEEP, days: int = DAYS,
+def cleanup(group_id: int, keep: int | None = None, days: int | None = None,
             now: float | None = None, assistant_id: str | None = None) -> int:
     stamp = time.time() if now is None else now
+    keep_n = max(1, int(getattr(config, "GROUP_LOG_KEEP", KEEP)))
+    days_n = max(0, int(getattr(config, "GROUP_LOG_DAYS", DAYS)))
+    if keep is not None:
+        keep_n = max(1, int(keep))
+    if days is not None:
+        days_n = max(0, int(days))
+    cutoff = stamp - days_n * 86400
     aid = _aid(assistant_id)
     with _LOCK, _CONN:
         rows = _CONN.execute(
             "SELECT id FROM group_log WHERE assistant_id=? AND group_id=?"
             " ORDER BY id DESC LIMIT ?",
-            (aid, group_id, max(1, keep)),
+            (aid, group_id, keep_n),
         ).fetchall()
         keep_ids = [int(r["id"]) for r in rows]
         marks = ",".join("?" for _ in keep_ids) or "0"
         old_rows = _CONN.execute(
             "SELECT id FROM group_log WHERE assistant_id=? AND group_id=?"
             f" AND created < ? AND id NOT IN ({marks})",
-            [aid, group_id, stamp - days * 86400] + keep_ids,
+            [aid, group_id, cutoff] + keep_ids,
         ).fetchall()
         old_ids = [int(r["id"]) for r in old_rows]
         if not old_ids:
@@ -243,7 +250,13 @@ def cleanup(group_id: int, keep: int = KEEP, days: int = DAYS,
             f"DELETE FROM group_log WHERE assistant_id=? AND id IN ({old_marks})",
             [aid] + old_ids,
         )
-        return cur.rowcount
+        deleted = int(cur.rowcount or 0)
+        _CONN.execute(
+            "INSERT INTO group_log_cleanups(assistant_id,group_id,deleted,keep,days,cutoff,created)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (aid, int(group_id), deleted, keep_n, days_n, cutoff, stamp),
+        )
+        return deleted
 
 
 def cleanup_all(now: float | None = None, assistant_id: str | None = None) -> int:
@@ -256,6 +269,17 @@ def cleanup_all(now: float | None = None, assistant_id: str | None = None) -> in
     for r in rows:
         total += cleanup(int(r["group_id"]), now=now, assistant_id=aid)
     return total
+
+
+def cleanup_runs(limit: int = 20, assistant_id: str | None = None) -> list[dict[str, Any]]:
+    """最近的群聊日志清理审计记录（只记录实际删除过的清理）。"""
+    with _LOCK:
+        rows = _CONN.execute(
+            "SELECT * FROM group_log_cleanups WHERE assistant_id=?"
+            " ORDER BY id DESC LIMIT ?",
+            (_aid(assistant_id), max(1, min(int(limit), 100))),
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def search(group_id: int, keyword: str, limit: int = 5,
