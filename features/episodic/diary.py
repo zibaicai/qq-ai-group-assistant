@@ -7,6 +7,7 @@ import time
 
 import config
 import llm
+import self_profile
 import store
 from store import episodic, group_log
 
@@ -19,8 +20,7 @@ _lock = threading.Lock()
 _state = {"last_check": 0.0, "running": False}
 
 _SYSTEM = """你在写自己的日记。
-你是小蓝鱼——住在这个 QQ 群里的蓝鲸，懒、嘴硬、损事不损人，懂事但不傻。
-用第一人称、你自己的口吻写今天的日记（50–250 字）：
+用第一人称写今天的日记（50–250 字）：
 - 写今天群里发生的趣事、你的收获、让你开心的事
 - 只写真实发生过的事，不要编造
 - 提到群友时用称呼，不要念别人的备注
@@ -40,7 +40,7 @@ def _transcript(rows: list[dict]) -> str:
     total = 0
     for r in rows:
         hhmm = time.strftime("%H:%M", time.localtime(r["created"]))
-        who = "小蓝鱼" if r["role"] == "assistant" else (r["nick"] or "某人")
+        who = self_profile.display_name() if r["role"] == "assistant" else (r["nick"] or "某人")
         text = re.sub(r"\s+", " ", r["content"])[:200]
         line = f"[{hhmm}] {who}: {text}"
         if total + len(line) > TRANSCRIPT_CHARS:
@@ -66,10 +66,17 @@ def generate(group_id: int, date: str, now: float | None = None) -> bool:
         extra = "\n\n今天你认下的教训：\n" + "\n".join(
             f"- {c['before']} → {c['after']}（{c['reason']}）" for c in corr[:5]
         )
+    system = _SYSTEM
+    try:
+        identity = self_profile.render_block()
+        if identity:
+            system += "\n\n" + identity
+    except Exception:  # noqa: BLE001
+        pass
     payload = {
         "model": config.DEEPSEEK_MODEL,
         "messages": [
-            {"role": "system", "content": _SYSTEM},
+            {"role": "system", "content": system},
             {"role": "user", "content": f"日期：{date}\n今天的群聊记录：\n{body}{extra}"},
         ],
         "temperature": 0.8,

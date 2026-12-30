@@ -306,9 +306,20 @@ class HostHandler(BaseHTTPRequestHandler):
                     "capabilities": ["status", "self", "memories", "stickers", "scenes", "chat"],
                 })
             elif path == BASE + "self":
+                try:
+                    ledger = self_profile.ledger_status()
+                except Exception:  # noqa: BLE001
+                    ledger = {}
                 self._send(200, {
                     "ok": True, "assistant_id": config.ASSISTANT_ID,
                     "profile": self_profile.load(),
+                    "ledger": {
+                        "ok": bool(ledger.get("ok")),
+                        "checked": int(ledger.get("checked") or 0),
+                        "total": int(ledger.get("total") or 0),
+                        "legacy": int(ledger.get("legacy") or 0),
+                        "head": str(ledger.get("head") or ""),
+                    },
                 })
             elif path == BASE + "memories":
                 q = (params.get("q") or [""])[0].strip()

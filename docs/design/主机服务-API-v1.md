@@ -19,7 +19,7 @@
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET | `/host/v1/status` | 服务状态、assistant_id、名称、能力、本机 scene_id |
-| GET | `/host/v1/self` | 助手自我档案（`self_profile`） |
+| GET | `/host/v1/self` | 助手当前自我档案 + `ledger`（成长账本校验状态与头哈希，供主人外部锚定） |
 | GET | `/host/v1/memories?q=&limit=` | 可分享记忆只读检索；不返回来源群 |
 | GET | `/host/v1/stickers?q=&limit=` | 表情库只读检索；经 `feature_api` 的 `host_stickers` 提供者 |
 | GET | `/host/v1/scenes` | 查看已注册场景适配器元数据 |

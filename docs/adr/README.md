@@ -69,5 +69,6 @@
 | [0063](0063-document-layering.md) | 文档分层与入口去重（规范/决策/设计/状态） | Accepted |
 | [0064](0064-local-task-isolation-capability-declaration.md) | 本机任务隔离真实边界与模板安全元数据（Tier 0；Tier 1/2 仍待条件） | Accepted |
 | [0065](0065-host-autonomy-safety-hardening.md) | 专用主机自主模式安全前置与进程清理硬化 | Accepted |
+| [0066](0066-identity-seed-growth-ledger.md) | 身份种子、成长账本与自我修订分层 | Accepted（核心已实施；签名/外部锚定待接入） |
 
 新增 ADR 时复制 [template.md](template.md)。

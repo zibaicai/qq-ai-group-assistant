@@ -10,6 +10,7 @@ import re
 import time
 from typing import Any
 
+import self_profile
 import store
 
 
@@ -132,11 +133,12 @@ def search_group_history(*, keyword: str = "", group_id: int | None = None,
 
 def render_group_history(rows: list[dict[str, Any]]) -> str:
     lines = []
+    assistant_name = self_profile.display_name()
     for row in rows:
         when = time.strftime("%m-%d %H:%M", time.localtime(float(row.get("created") or 0)))
         gid = int(row.get("group_id") or 0)
         if row.get("role") == "assistant":
-            who = "小蓝鱼"
+            who = assistant_name
         else:
             who = str(row.get("nick") or "某人")
         text = re.sub(r"\s+", " ", str(row.get("content") or "")).strip()[:180]
@@ -146,9 +148,10 @@ def render_group_history(rows: list[dict[str, Any]]) -> str:
 
 def chat_hits(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     hits = []
+    assistant_name = self_profile.display_name()
     for row in rows:
         if row.get("role") == "assistant":
-            who = "小蓝鱼"
+            who = assistant_name
         else:
             who = str(row.get("nick") or "某人")
         hits.append({

@@ -58,8 +58,13 @@ def main() -> None:
     print("== 4. 提示词组装 ==")
     msgs = agent.build_messages(999_999, 1001, "张三", persona.MODE_CASUAL)
     system = msgs[0]["content"]
-    assert persona.CANON in system, "人格未注入"
-    assert "当前模式：懒鱼" in system, "闲聊模式块未注入"
+    assert not hasattr(persona, "CANON"), "人格种子应来自 self_profile，不再写死在 persona"
+    assert "本群的助手" not in config.SYSTEM_RULES, "规则层不能把身份绑在群里"
+    assert "不冒充人类" in config.SYSTEM_RULES
+    assert "【身份】" in system and "称呼：小蓝鱼" in system, "身份种子未注入"
+    for word in ("蓝鲸", "鲸鱼", "被养在", "吃白饭"):
+        assert word not in system, f"旧身份词残留：{word}"
+    assert "当前模式：闲聊" in system, "闲聊模式块未注入"
     assert "当前模式：认真" not in system
     assert "不寒暄不卖萌" not in system, "旧规则仍在压人格"
     msgs2 = agent.build_messages(999_999, 1001, "张三", persona.MODE_TASK)

@@ -10,7 +10,7 @@ import llm
 import store
 
 _TRIGGER = "conflict_review"
-_SYSTEM = """你是小蓝鱼的知识矛盾审查器。下面有两条同一场景、同一主题的 active/trial 软笔记。
+_SYSTEM = """你是助手的知识矛盾审查器。下面有两条同一场景、同一主题的 active/trial 软笔记。
 判断它们的关系，只输出严格 JSON：
 {"relation":"supports|contradicts|uncertain","reason":"不超过80字"}
 - supports：互相支持或相容（可以措辞不同）

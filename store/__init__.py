@@ -28,6 +28,7 @@ from store.files import (
 from store.relations import get_social, save_social, social_stats
 from store import identities as identity_store
 from store import assistant_self as assistant_self_store
+from store import self_observation as self_observation_store
 from store import rules as rules_store
 from store import self_reflection as self_reflection_store
 from store import addresses as address_store
@@ -67,6 +68,7 @@ __all__ = [
     "get_social", "save_social", "social_stats",
     "identity_store",
     "assistant_self_store",
+    "self_observation_store",
     "rules_store",
     "self_reflection_store",
     "address_store",

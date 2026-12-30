@@ -16,7 +16,8 @@ TOKEN = "琥珀成长测试"
 
 def clean() -> None:
     with store._LOCK, store._CONN:
-        for table in ("assistant_self", "assistant_self_history", "self_reflections"):
+        for table in ("assistant_self", "assistant_self_history", "self_reflections",
+                      "self_observations"):
             store._CONN.execute(f"DELETE FROM {table} WHERE assistant_id=?", (AID,))
         for table in ("diaries", "milestones", "lessons", "corrections"):
             store._CONN.execute(f"DELETE FROM {table} WHERE group_id=?", (GID,))

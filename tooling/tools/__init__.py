@@ -14,6 +14,8 @@ SPECS: list[ToolSpec] = [
     memory.recall_memory,
     files.write_note,
     self_memory.update_self,
+    self_memory.revise_self,
+    self_memory.record_self_observation,
     owner_history.search_group_history,
     owner_history.search_memories,
     shared_memory.add_shared_memory,
@@ -25,6 +27,7 @@ SPECS: list[ToolSpec] = [
     self_reflection.list_self_updates,
     self_reflection.list_self_history,
     self_reflection.rollback_self_update,
+    self_reflection.verify_self_history,
 ]
 
 __all__ = ["SPECS"]

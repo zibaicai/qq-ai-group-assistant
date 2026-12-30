@@ -13,14 +13,15 @@ from typing import Any
 
 import config
 import llm
+import self_profile
 import store
 
 _worker_lock = threading.Lock()
 _state_lock = threading.Lock()
 _state = {"last_check": 0.0, "running": False}
 
-_SYSTEM = """你是小蓝鱼的“学习整理”子程序，不是群聊回复者。
-你在看小蓝鱼最近在群里的对话、日记、教训、纠错和已有学习笔记，目标是提炼少量**软经验**——
+_SYSTEM = """你是助手的“学习整理”子程序，不是群聊回复者。
+你在看助手最近在群里的对话、日记、教训、纠错和已有学习笔记，目标是提炼少量**软经验**——
 观察、待验证假设、可复用做法、或以后想学的东西。这些不是命令，之后只会作为参考提示。
 
 只输出严格 JSON，不要 Markdown，不要解释：
@@ -64,7 +65,7 @@ def _collect(group_id: int, since: float, until: float) -> tuple[str, list[dict[
     transcript: list[str] = []
     total = 0
     for r in msgs:
-        who = "小蓝鱼" if r.get("role") == "assistant" else (r.get("nick") or "群友")
+        who = self_profile.display_name() if r.get("role") == "assistant" else (r.get("nick") or "群友")
         line = (f"[{r.get('id')}] {time.strftime('%m-%d %H:%M', time.localtime(float(r.get('created') or 0)))} "
                 f"{who}: {_clean(r.get('content'), 240)}")
         if total + len(line) > 3500:
@@ -157,7 +158,7 @@ def _collect_scene(scene_type: str, scene_id: Any, since: float, until: float):
     lines: list[str] = []
     total = 0
     for r in msgs:
-        who = "小蓝鱼" if r.get("role") == "assistant" else (r.get("nick") or "某人")
+        who = self_profile.display_name() if r.get("role") == "assistant" else (r.get("nick") or "某人")
         line = (f"[{r.get('id')}] {time.strftime('%m-%d %H:%M', time.localtime(float(r.get('created') or 0)))} "
                 f"{who}: {_clean(r.get('content'), 240)}")
         if total + len(line) > 3500:

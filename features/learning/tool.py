@@ -208,8 +208,8 @@ def learning_promote(args: dict[str, Any], ctx: ToolContext) -> str:
 @tool(
     name="learning_reflect_now",
     description=(
-        "仅主人私聊可用：立即触发一次“有意反思”。只允许自行微调自我叙事/目标，"
-        "每次最多一句、同字段 7 天内最多一次；不改价值观、边界、名字、来历。"
+        "仅主人私聊可用：立即触发一次“有意反思”。只允许修订成长字段"
+        "（自我叙事/看重的事/目标/兴趣）；称呼和身份不改，大幅改写会变成待确认提案。"
         "通常每周自动一次，这属于主人主动要求。"
     ),
     parameters={"type": "object", "properties": {}},
@@ -224,7 +224,8 @@ def learning_reflect_now(args: dict[str, Any], ctx: ToolContext) -> str:
         return f"这次反思没完成（{type(exc).__name__}），未改动自我。"
     if result.get("status") == "empty":
         return "最近没有足够的经历供有意反思，本次不改自我。"
-    return f"有意反思完成：应用了 {result.get('applied', 0)} 处自我微调（可回滚）。"
+    return (f"有意反思完成：应用了 {result.get('applied', 0)} 处成长修订，"
+            f"{result.get('pending', 0)} 条大幅改动待主人确认（可回滚）。")
 
 
 @tool(

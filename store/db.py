@@ -253,12 +253,26 @@ CREATE TABLE IF NOT EXISTS assistant_self_history (
     old_value     TEXT    NOT NULL,
     new_value     TEXT    NOT NULL,
     reason        TEXT    NOT NULL DEFAULT '',
+    evidence      TEXT    NOT NULL DEFAULT '',
     reflection_id INTEGER,
     changed_by    INTEGER NOT NULL DEFAULT 0,
-    changed_at    REAL    NOT NULL
+    changed_at    REAL    NOT NULL,
+    actor_type    TEXT    NOT NULL DEFAULT '',
+    prev_hash     TEXT    NOT NULL DEFAULT '',
+    hash          TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_self_history
     ON assistant_self_history(assistant_id, field, id);
+
+CREATE TABLE IF NOT EXISTS self_observations (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    assistant_id  TEXT    NOT NULL,
+    text          TEXT    NOT NULL,
+    source        TEXT    NOT NULL DEFAULT '',
+    created       REAL    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_self_observations
+    ON self_observations(assistant_id, id);
 
 CREATE TABLE IF NOT EXISTS self_reflections (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -840,9 +854,15 @@ if "suggested_at" not in _ls_cols:
     with _LOCK, _CONN:
         _CONN.execute("ALTER TABLE learning_skills ADD COLUMN suggested_at REAL")
 _sh_cols = {r["name"] for r in _CONN.execute("PRAGMA table_info(assistant_self_history)").fetchall()}
-if "actor_type" not in _sh_cols:
-    with _LOCK, _CONN:
-        _CONN.execute("ALTER TABLE assistant_self_history ADD COLUMN actor_type TEXT NOT NULL DEFAULT ''")
+for _col, _ddl in (
+    ("actor_type", "TEXT NOT NULL DEFAULT ''"),
+    ("evidence", "TEXT NOT NULL DEFAULT ''"),
+    ("prev_hash", "TEXT NOT NULL DEFAULT ''"),
+    ("hash", "TEXT NOT NULL DEFAULT ''"),
+):
+    if _col not in _sh_cols:
+        with _LOCK, _CONN:
+            _CONN.execute(f"ALTER TABLE assistant_self_history ADD COLUMN {_col} {_ddl}")
 _msg_cols = {r["name"] for r in _CONN.execute("PRAGMA table_info(messages)").fetchall()}
 if "scene_type" not in _msg_cols:
     with _LOCK, _CONN:

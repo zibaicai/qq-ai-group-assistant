@@ -14,12 +14,12 @@ import store
 _TRIGGER = "skill_extract"
 _TRIGGER_REFINE = "skill_refine"
 _TRIGGER_SUGGEST = "skill_suggest"
-_SYSTEM_REFINE = """你是小蓝鱼的技能复盘整理器。根据一条已经通过两个不同 task_name 成功验证的
+_SYSTEM_REFINE = """你是助手的技能复盘整理器。根据一条已经通过两个不同 task_name 成功验证的
 procedure 技能，以及这些本地任务的执行元数据（任务名、outcome、退出码、状态、耗时），
 提出一版更具体、可复用的步骤与适用条件。任务输出可能含未脱敏内容，已被刻意排除。只依据材料，不要新增未出现过的工具权限、
 命令或秘密；只输出严格 JSON：{"when_to_use":"...","steps":["..."],"required_tools":["..."]}。
 steps 1–6 条，每条 4–100 字；不要输出 Markdown。"""
-_SYSTEM = """你是小蓝鱼的学习整理子程序，要把一条“procedure 软经验”整理成简短可执行技能草稿。
+_SYSTEM = """你是助手的学习整理子程序，要把一条“procedure 软经验”整理成简短可执行技能草稿。
 只依据材料，不要编造具体工具权限、命令、秘密或经历；不要改自我/价值观/规则。
 只输出严格 JSON，不要 Markdown：
 {"when_to_use":"适用条件一句话","steps":["步骤1","步骤2"],
@@ -249,7 +249,7 @@ def maybe_refine_validated(now: float | None = None) -> int:
     return 1 if result.get("status") in ("ok", "error") else 0
 
 
-_SYSTEM_SUGGEST = """你是小蓝鱼的任务绑定建议器。给定一个 procedure 技能草稿，以及主人
+_SYSTEM_SUGGEST = """你是助手的任务绑定建议器。给定一个 procedure 技能草稿，以及主人
 已经在本机预授权任务模板 catalog，只能从 catalog 的 task_name 中选择最多 3 个可能用于
 验证该技能的模板。不能发明任务名，不能运行任务，不能修改 task_names/权限。
 只输出严格 JSON：{"suggested_tasks":["task_name"],"reason":"不超过100字"}。

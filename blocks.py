@@ -15,10 +15,6 @@ def _rules(ctx: slots.TurnContext) -> str | None:
     return config.SYSTEM_RULES
 
 
-def _canon(ctx: slots.TurnContext) -> str | None:
-    return persona.CANON
-
-
 def _self(ctx: slots.TurnContext) -> str | None:
     return ctx.self_block or None
 
@@ -77,8 +73,7 @@ def _style(ctx: slots.TurnContext) -> str | None:
 
 def register_defaults() -> None:
     slots.register(slots.Block("rules", order=5, budget=0, required=True, render=_rules))
-    slots.register(slots.Block("canon", order=6, budget=0, required=True, render=_canon))
-    slots.register(slots.Block("self", order=7, budget=0, required=True, render=_self))
+    slots.register(slots.Block("self", order=7, budget=1600, required=True, render=_self))
     scene_group_blocks.register()
     slots.register(slots.Block("recalled_history", order=32, budget=0, required=False,
                                render=_recalled_history, scenes=("group", "c2c")))

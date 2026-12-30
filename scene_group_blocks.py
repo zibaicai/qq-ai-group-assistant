@@ -1,7 +1,7 @@
 """QQ 群聊专属注入块：群背景、群事实、群情、主人档案、成员卡、群梗、群社交、核心记忆、历史读取提示。
 
 这些块只属于 group 场景；由 blocks.register_defaults 调用本模块的 register()。
-通用块（规则、canon、self、用户事实、称呼规则、风格）仍在 blocks.py。
+通用块（规则、self、用户事实、称呼规则、风格）仍在 blocks.py。
 """
 from __future__ import annotations
 
